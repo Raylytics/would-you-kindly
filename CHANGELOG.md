@@ -5,10 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries are generated from Conventional Commits by [git-cliff](https://git-cliff.org).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-09
 
 ### Changed
 
+- **cli:** [**breaking**] Move the Go module path to raylytics (#71) ([7c0735b](https://github.com/raylytics/would-you-kindly/commit/7c0735bfb5ac2fff07878d82c6c9553baca846d8))
 - **Module path:** the Go module is now `github.com/raylytics/would-you-kindly` (was `github.com/jimbottle/would-you-kindly`). Install with `go install github.com/raylytics/would-you-kindly/cmd/wyk@latest`, and import `pkg/handoff` from the new path. The old path installs nothing newer than v0.9.1. A wyk from before this release still prints the old path in its upgrade hint; use the line above instead. Homebrew installs are not affected.
 
 ## [0.9.1] - 2026-11-15
@@ -1965,7 +1966,8 @@ through multiple roborev rounds.
   real bd issues.
 - Any background daemon.
 
-[Unreleased]: https://github.com/jimbottle/would-you-kindly/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/jimbottle/would-you-kindly/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/raylytics/would-you-kindly/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/jimbottle/would-you-kindly/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/jimbottle/would-you-kindly/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/jimbottle/would-you-kindly/compare/v0.8.1...v0.8.2
