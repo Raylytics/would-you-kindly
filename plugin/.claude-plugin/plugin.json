@@ -7,8 +7,8 @@
     "name": "Raylytics",
     "url": "https://raylytics.io"
   },
-  "homepage": "https://github.com/jimbottle/would-you-kindly",
-  "repository": "https://github.com/jimbottle/would-you-kindly",
+  "homepage": "https://github.com/raylytics/would-you-kindly",
+  "repository": "https://github.com/raylytics/would-you-kindly",
   "license": "MIT",
   "keywords": ["beads", "bd", "task-management", "human-in-the-loop", "handoff"],
   "skills": "./skills/",
