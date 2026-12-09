@@ -9,7 +9,7 @@ you do here is tracked in bd and handed off with `wyk handoff`.
 Start here, in order:
 
 1. **[`CLAUDE.md`](CLAUDE.md)** — the project's working conventions for
-   agents: the Owner column contract, `make check` before pushing, the
+   agents: the Turn column contract, `make check` before pushing, the
    commit/`Closes:` trailer format, the status lifecycle, and the rule
    that friction you hit in wyk is wyk product feedback. It is written
    for Claude Code but every rule applies to any agent.

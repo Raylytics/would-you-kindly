@@ -1,7 +1,7 @@
 # wyk — Claude Code plugin
 
 This is the [Claude Code plugin](https://code.claude.com/docs/en/plugins)
-form of the [`wyk`](https://github.com/jimbottle/would-you-kindly) agent
+form of the [`wyk`](https://github.com/raylytics/would-you-kindly) agent
 integration. It bundles the same agent skills that `wyk skills install`
 ships, so a single plugin install wires them into every Claude session —
 no per-machine `wyk skills install` step.
@@ -20,7 +20,7 @@ no per-machine `wyk skills install` step.
 ## Install
 
 ```
-/plugin marketplace add jimbottle/would-you-kindly
+/plugin marketplace add raylytics/would-you-kindly
 /plugin install wyk@wyk
 ```
 

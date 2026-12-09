@@ -17,7 +17,7 @@ Entries are generated from Conventional Commits by [git-cliff](https://git-cliff
 
 """
 body = """
-{%- set repo_url = "https://github.com/jimbottle/would-you-kindly" -%}
+{%- set repo_url = "https://github.com/raylytics/would-you-kindly" -%}
 {% if version -%}
 ## [{{ version | trim_start_matches(pat="v") }}] - {{ timestamp | date(format="%Y-%m-%d") }}
 {% else -%}
