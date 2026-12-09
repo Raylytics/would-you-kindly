@@ -8,8 +8,8 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
-	"github.com/jimbottle/would-you-kindly/internal/sanitize"
+	"github.com/raylytics/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/sanitize"
 )
 
 // inboxExclusions is the clause tail shared by the collective and

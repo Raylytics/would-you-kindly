@@ -15,10 +15,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
-	"github.com/jimbottle/would-you-kindly/internal/filter"
-	"github.com/jimbottle/would-you-kindly/internal/tui"
-	"github.com/jimbottle/would-you-kindly/internal/wyklog"
+	"github.com/raylytics/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/filter"
+	"github.com/raylytics/would-you-kindly/internal/tui"
+	"github.com/raylytics/would-you-kindly/internal/wyklog"
 )
 
 // probeMultiStub implements both tui.Source and tui.MultiSource so the

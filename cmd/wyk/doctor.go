@@ -17,16 +17,16 @@ import (
 
 	"golang.org/x/mod/semver"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
-	"github.com/jimbottle/would-you-kindly/internal/filters"
-	"github.com/jimbottle/would-you-kindly/internal/hooks"
-	"github.com/jimbottle/would-you-kindly/internal/lease"
-	"github.com/jimbottle/would-you-kindly/internal/registry"
-	"github.com/jimbottle/would-you-kindly/internal/sanitize"
-	"github.com/jimbottle/would-you-kindly/internal/skills"
-	"github.com/jimbottle/would-you-kindly/internal/uiconfig"
-	"github.com/jimbottle/would-you-kindly/internal/workspace"
-	"github.com/jimbottle/would-you-kindly/internal/wykconfig"
+	"github.com/raylytics/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/filters"
+	"github.com/raylytics/would-you-kindly/internal/hooks"
+	"github.com/raylytics/would-you-kindly/internal/lease"
+	"github.com/raylytics/would-you-kindly/internal/registry"
+	"github.com/raylytics/would-you-kindly/internal/sanitize"
+	"github.com/raylytics/would-you-kindly/internal/skills"
+	"github.com/raylytics/would-you-kindly/internal/uiconfig"
+	"github.com/raylytics/would-you-kindly/internal/workspace"
+	"github.com/raylytics/would-you-kindly/internal/wykconfig"
 )
 
 // checkStatus is the verdict for a single doctor check.

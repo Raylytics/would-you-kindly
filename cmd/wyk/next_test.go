@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
-	"github.com/jimbottle/would-you-kindly/internal/lease"
+	"github.com/raylytics/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/lease"
 )
 
 func leased(id, owner string, until time.Time, prio int) beads.Issue {

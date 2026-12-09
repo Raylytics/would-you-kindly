@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jimbottle/would-you-kindly/internal/hooks"
+	"github.com/raylytics/would-you-kindly/internal/hooks"
 )
 
 func TestConventions_BodyMentionsTheCanonicalLabels(t *testing.T) {

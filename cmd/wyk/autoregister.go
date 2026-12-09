@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/jimbottle/would-you-kindly/internal/registry"
+	"github.com/raylytics/would-you-kindly/internal/registry"
 )
 
 // beadsDirName is the workspace marker bd creates at a repo root. wyk's

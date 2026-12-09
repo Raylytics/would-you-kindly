@@ -11,8 +11,8 @@ import (
 
 	"github.com/charmbracelet/bubbles/viewport"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
-	"github.com/jimbottle/would-you-kindly/internal/filter"
+	"github.com/raylytics/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/filter"
 )
 
 // Split layout: on a wide-enough terminal the list takes a left pane and

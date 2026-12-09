@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jimbottle/would-you-kindly/internal/registry"
+	"github.com/raylytics/would-you-kindly/internal/registry"
 )
 
 // mkWorkspace creates a directory tree with a .beads/ dir at its root and

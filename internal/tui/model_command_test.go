@@ -11,9 +11,9 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
-	"github.com/jimbottle/would-you-kindly/internal/filter"
-	"github.com/jimbottle/would-you-kindly/internal/filters"
+	"github.com/raylytics/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/filter"
+	"github.com/raylytics/would-you-kindly/internal/filters"
 )
 
 // This file holds the `:` command palette and saved filter aliases.

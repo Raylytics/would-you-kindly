@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/jimbottle/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/beads"
 )
 
 func TestSanitizeInline_StripsAllControls(t *testing.T) {

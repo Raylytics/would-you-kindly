@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/jimbottle/would-you-kindly/internal/hooks"
-	"github.com/jimbottle/would-you-kindly/internal/lease"
+	"github.com/raylytics/would-you-kindly/internal/hooks"
+	"github.com/raylytics/would-you-kindly/internal/lease"
 )
 
 // agentInboxQuery and humanTasksQuery are the canonical bd query
@@ -257,7 +257,7 @@ Example: file a human QUESTION
     a Clerk onboarding task.
     RUNBOOK
 
-Full contract: https://github.com/jimbottle/would-you-kindly/blob/main/docs/CONTRACT.md
+Full contract: https://github.com/raylytics/would-you-kindly/blob/main/docs/CONTRACT.md
 `
 
 // conventionsText is what `wyk conventions` prints: the static body
@@ -269,7 +269,7 @@ func conventionsText(cfg hooks.Config) string {
 }
 
 // handoffHookDocsURL is where the payload contract and adapter guide live.
-const handoffHookDocsURL = "https://github.com/jimbottle/would-you-kindly/blob/main/docs/HOOKS.md"
+const handoffHookDocsURL = "https://github.com/raylytics/would-you-kindly/blob/main/docs/HOOKS.md"
 
 // handoffHookReplayCommand is the one-liner that re-sends an event.
 const handoffHookReplayCommand = "wyk hook dispatch <handoff|bounce|close> <id>"
@@ -505,7 +505,7 @@ func conventionsStructured() conventionsJSON {
 		},
 		unblocks,
 	}
-	c.ContractURL = "https://github.com/jimbottle/would-you-kindly/blob/main/docs/CONTRACT.md"
+	c.ContractURL = "https://github.com/raylytics/would-you-kindly/blob/main/docs/CONTRACT.md"
 	return c
 }
 

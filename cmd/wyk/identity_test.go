@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/beads"
 )
 
 // stubLabelAdder records AddLabel calls and can be primed to fail, so

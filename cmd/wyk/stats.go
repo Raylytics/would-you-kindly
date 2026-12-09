@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/beads"
 )
 
 // runStats implements `wyk stats`: aggregate counts and timing

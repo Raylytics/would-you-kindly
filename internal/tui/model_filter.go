@@ -9,8 +9,8 @@ import (
 
 	"github.com/sahilm/fuzzy"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
-	"github.com/jimbottle/would-you-kindly/internal/filter"
+	"github.com/raylytics/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/filter"
 )
 
 // Narrowing and ordering the visible set: the / fuzzy filter,

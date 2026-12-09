@@ -12,8 +12,8 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
-	"github.com/jimbottle/would-you-kindly/internal/lease"
+	"github.com/raylytics/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/lease"
 )
 
 // The detail surface: modeDetail's handlers, dep-link cycling,

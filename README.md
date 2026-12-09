@@ -108,10 +108,10 @@ wyk is tested against **bd 1.0.4 or newer** (verified through 1.3.0);
 brew install raylytics/wyk/wyk
 
 # With Go, latest tagged release:
-go install github.com/jimbottle/would-you-kindly/cmd/wyk@latest
+go install github.com/raylytics/would-you-kindly/cmd/wyk@latest
 
 # Or tip of main:
-go install github.com/jimbottle/would-you-kindly/cmd/wyk@main
+go install github.com/raylytics/would-you-kindly/cmd/wyk@main
 ```
 
 On Linux, use `go install` above, or grab a prebuilt linux/darwin

@@ -15,9 +15,9 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
-	"github.com/jimbottle/would-you-kindly/internal/filter"
-	"github.com/jimbottle/would-you-kindly/internal/filters"
+	"github.com/raylytics/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/filter"
+	"github.com/raylytics/would-you-kindly/internal/filters"
 )
 
 // beginCommand opens the `:` command-palette prompt. Empty

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/jimbottle/would-you-kindly/internal/registry"
-	"github.com/jimbottle/would-you-kindly/internal/wykconfig"
+	"github.com/raylytics/would-you-kindly/internal/registry"
+	"github.com/raylytics/would-you-kindly/internal/wykconfig"
 )
 
 // scopeEnvVar overrides the configured default_scope for a single run.

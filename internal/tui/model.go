@@ -22,10 +22,10 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
-	"github.com/jimbottle/would-you-kindly/internal/filter"
-	"github.com/jimbottle/would-you-kindly/internal/filters"
-	"github.com/jimbottle/would-you-kindly/internal/uiconfig"
+	"github.com/raylytics/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/filter"
+	"github.com/raylytics/would-you-kindly/internal/filters"
+	"github.com/raylytics/would-you-kindly/internal/uiconfig"
 )
 
 // refreshInterval is how often the TUI polls bd for changes. A timer

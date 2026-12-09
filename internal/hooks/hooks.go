@@ -34,7 +34,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/beads"
 )
 
 // SchemaVersion is the payload shape version. Bump it only for an

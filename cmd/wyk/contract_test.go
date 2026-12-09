@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jimbottle/would-you-kindly/pkg/handoff"
+	"github.com/raylytics/would-you-kindly/pkg/handoff"
 )
 
 // This file is the writer-vs-reader contract test (would-you-kindly-voef).

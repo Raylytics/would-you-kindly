@@ -3,7 +3,7 @@ package main
 import (
 	"errors"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/beads"
 )
 
 // Sentinel guidance shared by every site that maps a typed bd error

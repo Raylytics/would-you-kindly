@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jimbottle/would-you-kindly/internal/filter"
+	"github.com/raylytics/would-you-kindly/internal/filter"
 )
 
 // The all-superset prefetch (would-you-kindly-t5ab): a session that
