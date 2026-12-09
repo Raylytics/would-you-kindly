@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
-	"github.com/jimbottle/would-you-kindly/internal/registry"
-	"github.com/jimbottle/would-you-kindly/internal/sanitize"
+	"github.com/raylytics/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/registry"
+	"github.com/raylytics/would-you-kindly/internal/sanitize"
 )
 
 // runDepgraph walks the registered bd workspaces and emits the

@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jimbottle/would-you-kindly/internal/hooks"
-	"github.com/jimbottle/would-you-kindly/internal/lease"
-	"github.com/jimbottle/would-you-kindly/internal/wykconfig"
+	"github.com/raylytics/would-you-kindly/internal/hooks"
+	"github.com/raylytics/would-you-kindly/internal/lease"
+	"github.com/raylytics/would-you-kindly/internal/wykconfig"
 )
 
 // configKey describes one settable config.json key: how to read it

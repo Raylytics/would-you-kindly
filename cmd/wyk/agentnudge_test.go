@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/beads"
 )
 
 func TestFreshInboxIssues(t *testing.T) {

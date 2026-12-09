@@ -12,7 +12,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/beads"
 )
 
 // Write paths: close/reopen, quick-add, note, label, assign,

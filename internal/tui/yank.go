@@ -6,7 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/jimbottle/would-you-kindly/internal/clipboard"
+	"github.com/raylytics/would-you-kindly/internal/clipboard"
 )
 
 // This file holds the clipboard "yank" keystrokes (y / Y / * / M / _).

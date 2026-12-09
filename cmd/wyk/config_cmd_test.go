@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/jimbottle/would-you-kindly/internal/wykconfig"
+	"github.com/raylytics/would-you-kindly/internal/wykconfig"
 )
 
 // withSilencedStderr redirects os.Stderr to /dev/null for the duration

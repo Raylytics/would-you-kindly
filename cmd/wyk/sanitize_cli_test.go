@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/beads"
 )
 
 // evilTitle carries an OSC 52 clipboard-write + a CSI run.

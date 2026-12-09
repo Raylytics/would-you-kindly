@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jimbottle/would-you-kindly/internal/registry"
-	"github.com/jimbottle/would-you-kindly/internal/wykconfig"
+	"github.com/raylytics/would-you-kindly/internal/registry"
+	"github.com/raylytics/would-you-kindly/internal/wykconfig"
 )
 
 // bugreportEnvNames are the non-prefixed environment variables worth

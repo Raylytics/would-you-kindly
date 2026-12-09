@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
-	"github.com/jimbottle/would-you-kindly/internal/wykconfig"
+	"github.com/raylytics/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/wykconfig"
 )
 
 // recordingRunner captures the one call Dispatch makes and answers

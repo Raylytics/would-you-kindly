@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
-	"github.com/jimbottle/would-you-kindly/internal/hooks"
-	"github.com/jimbottle/would-you-kindly/internal/wykconfig"
+	"github.com/raylytics/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/hooks"
+	"github.com/raylytics/would-you-kindly/internal/wykconfig"
 )
 
 // stubHookClient is the bd slice fireHandoffHook touches, recording

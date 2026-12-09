@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jimbottle/would-you-kindly/internal/registry"
-	"github.com/jimbottle/would-you-kindly/internal/wykconfig"
+	"github.com/raylytics/would-you-kindly/internal/registry"
+	"github.com/raylytics/would-you-kindly/internal/wykconfig"
 )
 
 // seedRegistry writes a repos.json with the given repos under the

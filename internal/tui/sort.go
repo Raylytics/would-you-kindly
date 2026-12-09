@@ -3,7 +3,7 @@ package tui
 import (
 	"sort"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/beads"
 )
 
 // This file holds the list-sorting logic: applySort (the per-axis

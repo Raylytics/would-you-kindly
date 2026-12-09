@@ -11,9 +11,9 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
-	"github.com/jimbottle/would-you-kindly/internal/filter"
-	"github.com/jimbottle/would-you-kindly/internal/lease"
+	"github.com/raylytics/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/filter"
+	"github.com/raylytics/would-you-kindly/internal/lease"
 )
 
 // This file holds rendering: the table, badges, status bar, and text measurement.

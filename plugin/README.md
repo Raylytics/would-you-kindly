@@ -42,6 +42,6 @@ the first `wyk` is the plugin, the second is the marketplace name.)
 ## Requirements
 
 The skills and the session hook drive the `wyk` (and `bd`) CLIs — install
-`wyk` separately (`go install github.com/jimbottle/would-you-kindly/cmd/wyk@latest`
+`wyk` separately (`go install github.com/raylytics/would-you-kindly/cmd/wyk@latest`
 or `wyk update`). The plugin carries the *instructions*; the binary does
 the work.

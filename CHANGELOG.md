@@ -5,6 +5,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries are generated from Conventional Commits by [git-cliff](https://git-cliff.org).
 
+## [Unreleased]
+
+### Changed
+
+- **Module path:** the Go module is now `github.com/raylytics/would-you-kindly` (was `github.com/jimbottle/would-you-kindly`). Install with `go install github.com/raylytics/would-you-kindly/cmd/wyk@latest`, and import `pkg/handoff` from the new path. The old path installs nothing newer than v0.9.1. A wyk from before this release still prints the old path in its upgrade hint; use the line above instead. Homebrew installs are not affected.
+
 ## [0.9.1] - 2026-11-15
 
 ### Fixed

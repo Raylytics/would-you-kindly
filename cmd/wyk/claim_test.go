@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
-	"github.com/jimbottle/would-you-kindly/internal/lease"
-	"github.com/jimbottle/would-you-kindly/internal/wykconfig"
+	"github.com/raylytics/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/lease"
+	"github.com/raylytics/would-you-kindly/internal/wykconfig"
 )
 
 var claimNow = time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)

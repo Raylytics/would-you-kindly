@@ -26,7 +26,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/beads"
 )
 
 // Metadata keys the lease is stored under. Namespaced with `wyk.` so a

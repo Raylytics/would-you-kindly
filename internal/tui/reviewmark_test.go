@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/beads"
 )
 
 // TestRenderRow_ReviewMark pins the per-row provenance marker: a row whose

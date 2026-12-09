@@ -1,6 +1,6 @@
 package tui
 
-import "github.com/jimbottle/would-you-kindly/internal/sanitize"
+import "github.com/raylytics/would-you-kindly/internal/sanitize"
 
 // The sanitizers live in internal/sanitize so the CLI text printers
 // (probe/inbox/activity/depgraph) share the exact same logic as the TUI

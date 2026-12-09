@@ -11,12 +11,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jimbottle/would-you-kindly/internal/beads"
-	"github.com/jimbottle/would-you-kindly/internal/lease"
-	"github.com/jimbottle/would-you-kindly/internal/registry"
-	"github.com/jimbottle/would-you-kindly/internal/sanitize"
-	"github.com/jimbottle/would-you-kindly/internal/tui"
-	"github.com/jimbottle/would-you-kindly/internal/wykconfig"
+	"github.com/raylytics/would-you-kindly/internal/beads"
+	"github.com/raylytics/would-you-kindly/internal/lease"
+	"github.com/raylytics/would-you-kindly/internal/registry"
+	"github.com/raylytics/would-you-kindly/internal/sanitize"
+	"github.com/raylytics/would-you-kindly/internal/tui"
+	"github.com/raylytics/would-you-kindly/internal/wykconfig"
 )
 
 // claimTTLEnvVar overrides the configured claim_ttl for one run — the
