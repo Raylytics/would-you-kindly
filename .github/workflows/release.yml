@@ -29,6 +29,11 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # Bound the release too (see ci.yml): well above a real run (goreleaser
+    # builds 4 platforms + pushes the tap, a few minutes) so a hung
+    # goreleaser or tap push fails here instead of burning GitHub's 6h
+    # default. This completes the "every job" timeout coverage.
+    timeout-minutes: 30
     steps:
       # SHA-pinned for supply-chain safety (version in the trailing comment);
       # both run on the Node 24 runtime. Keep in sync with ci.yml.
