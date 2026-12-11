@@ -57,12 +57,12 @@ jobs:
         # trigger is main-only, so event_name == 'push' means a main push.
         os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
-    # Bound the job so a hung step — or a macOS runner that strands before it
-    # ever runs a step — fails in minutes instead of after GitHub's ~15m
-    # cancel (observed repeatedly on would-you-kindly-zann). Well above the
-    # real runtimes (observed ~1-2m); the race suite carries its own 5m
-    # -timeout, so this is a backstop for hangs that escape it (setup-go,
-    # go mod download, govulncheck, or a deadlock that ignores go's timeout).
+    # Bound the job so a genuinely hung step fails fast. Well above the real
+    # runtimes (observed ~1-2m); the race suite carries its own 5m -timeout,
+    # so this is a backstop for hangs that escape it (setup-go, go mod
+    # download, govulncheck, or a deadlock that ignores go's timeout). It does
+    # NOT catch a runner stranded before any step runs — that ~15m cancel is
+    # outside timeout-minutes (see header); PRs avoid it by not running macOS.
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
