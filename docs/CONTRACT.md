@@ -390,8 +390,8 @@ agent's self-verification sits below them:
 
 1. **`## Summary`** — one or two sentences: what this is and, in
    plain terms, what the human needs to do or decide. The human
-   reads this first, at a glance, before the steps and well before
-   the agent's reasoning.
+   reads this first, at a glance, before the actionable section
+   (Steps or Question) and well before the agent's reasoning.
 2. One of:
    - **`## Steps`** (task) — numbered directions the human can
      follow without re-deriving the agent's context: every command,

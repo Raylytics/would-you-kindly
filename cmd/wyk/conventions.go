@@ -209,8 +209,8 @@ human reads what this is and what to do before any of your justification:
       attempts), (b) where it hit the wall, (c) why no workaround
       exists. Phrased as a CLAIM the human is asked to validate —
       if it's wrong, the human bounces back with H and the agent
-      tries harder. It sits below the steps so the human can act
-      first and only read it to push back.
+      tries harder. It sits below the actionable section (Steps or
+      Question) so the human can act first and only read it to push back.
 
   ## What unblocks me when this returns
       The artifact the agent expects to find when this comes back

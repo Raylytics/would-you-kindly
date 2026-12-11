@@ -89,8 +89,8 @@ see what this is and what to do before any of your reasoning:
 3. `## Why this needs you (please confirm this is accurate)` — what
    you tried (three concrete attempts), the wall you hit, why no
    workaround exists. Phrased as a claim the human can push back on.
-   It sits below the steps: the human can act first and only read this
-   to push back if your claim is wrong.
+   It sits below the actionable section (Steps or Question): the human
+   can act first and only read this to push back if your claim is wrong.
 4. `## What unblocks me when this returns` — the concrete artifact
    you expect back (credential at a known path, URL in a constant, a
    decision in a note), and for a question what you'll do with each
