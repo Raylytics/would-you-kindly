@@ -98,7 +98,7 @@ or removed field bumps it — check it before trusting the shape.
     "issue_type": "task",
     "created_at": "2026-10-08T21:13:58Z",
     "updated_at": "2026-10-08T21:14:01Z",
-    "description": "## Why this needs you …\n\n## Steps\n1. …",
+    "description": "## Summary …\n\n## Steps\n1. …\n\n## Why this needs you …",
     "owner": "jimbottle@users.noreply.github.com",
     "assignee": "jimbottle",
     "created_by": "jimbottle",
@@ -108,7 +108,7 @@ or removed field bumps it — check it before trusting the shape.
     "dependencies": [],
     "comment_count": 0
   },
-  "runbook": "## Why this needs you …\n\n## Steps\n1. …",
+  "runbook": "## Summary …\n\n## Steps\n1. …\n\n## Why this needs you …",
   "runbook_kind": "task",
   "repo": { "name": "would-you-kindly", "path": "/Users/me/Projects/would-you-kindly", "prefix": "wyk" },
   "identity": "alice",

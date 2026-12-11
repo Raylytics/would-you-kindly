@@ -366,12 +366,12 @@ A human task is one of two shapes, and the agent decides which
 
 - A **task** — the human is asked to **do** something (click through
   a third-party UI, rotate a secret, approve a PR). The runbook's
-  middle section is `## Steps`: the directions the human follows.
+  actionable section is `## Steps`: the directions the human follows.
   A task without directions is not a task; the human would have to
   re-derive the agent's context to act on it.
 - A **question** — the human is asked to **answer or decide**
   something (which vendor, whether to spend, which of two designs).
-  The runbook's middle section is `## Question`: the exact question,
+  The runbook's actionable section is `## Question`: the exact question,
   the options weighed, and the agent's recommendation. A question
   must not be dressed up as steps ("1. Decide X"), and a question
   that a reply in the current conversation would answer is asked
@@ -383,15 +383,15 @@ for a runbook the real write would accept. `wyk handoff -template`
 prints the task skeleton; `wyk handoff -template -question` prints
 the question skeleton.
 
-Every handoff description carries three sections, in this order:
+Every handoff description carries four sections, in this order. The
+human reads **what this is and what to do** before any of the agent's
+justification — the summary and the actionable section lead, the
+agent's self-verification sits below them:
 
-1. **`## Why this needs you (please confirm this is accurate)`** —
-   the agent's self-verification. Names three concrete attempts
-   the agent ran, the boundary it hit, and why no workaround
-   exists. Phrased as a claim the human is invited to push back
-   on. If the agent overclaimed, the human bounces it back with
-   `H` and the issue lands in `wyk inbox` for the agent to try
-   harder.
+1. **`## Summary`** — one or two sentences: what this is and, in
+   plain terms, what the human needs to do or decide. The human
+   reads this first, at a glance, before the actionable section
+   (Steps or Question) and well before the agent's reasoning.
 2. One of:
    - **`## Steps`** (task) — numbered directions the human can
      follow without re-deriving the agent's context: every command,
@@ -402,7 +402,15 @@ Every handoff description carries three sections, in this order:
      consequence of each, the agent's recommendation, and where to
      record the answer (a `bd note` on the issue, then bounce back
      with `H`; close if the question is moot).
-3. **`## What unblocks me when this returns`** — the concrete
+3. **`## Why this needs you (please confirm this is accurate)`** —
+   the agent's self-verification. Names three concrete attempts
+   the agent ran, the boundary it hit, and why no workaround
+   exists. Phrased as a claim the human is invited to push back
+   on. It sits **below** the steps on purpose: the human acts first
+   and reads this only to decide whether to push back. If the agent
+   overclaimed, the human bounces it back with `H` and the issue
+   lands in `wyk inbox` for the agent to try harder.
+4. **`## What unblocks me when this returns`** — the concrete
    artifact the agent expects when the issue closes or bounces
    back (credential at a known path, URL in a constant, decision
    recorded in the description). For a question: what the agent
@@ -410,12 +418,15 @@ Every handoff description carries three sections, in this order:
    picks up the bounce-back has no idea what changed.
 
 These sections are not aesthetic preference — they are how the
-contract makes the agent's reasoning legible to the human and
-keeps state visible across the round-trip. Skip them and you
-get either (a) a handoff for something the agent could have done
-itself, with no way for the human to push back, (b) a "please do
-X" with no directions, which the human bounces straight back, or
-(c) a returned issue the next agent can't resume from.
+contract makes the handoff legible to the human and keeps state
+visible across the round-trip. The order is load-bearing too: lead
+with the agent's justification and the human has to wade through
+"here's what I tried" before learning what they're even being asked
+to do. Skip the sections and you get either (a) a handoff for
+something the agent could have done itself, with no way for the
+human to push back, (b) a "please do X" with no directions, which
+the human bounces straight back, or (c) a returned issue the next
+agent can't resume from.
 
 ## Exact bd commands
 
@@ -424,14 +435,10 @@ X" with no directions, which the human bounces straight back, or
 ```bash
 bd create "Configure production OAuth client" \
   --description="$(cat <<'EOF'
-## Why this needs you (please confirm this is accurate)
+## Summary
 
-I cannot create the OAuth client myself: the Google Cloud Console
-requires interactive auth with the prod service account, which is
-behind your hardware key. What I tried: `gcloud iam service-accounts
-list` (returned only my dev account), `gcloud auth print-access-token`
-(no prod scope), and checking ~/.config/gcloud (no prod credentials
-cached). No workaround — the console click flow is the only path.
+Create a production Google OAuth client in the Cloud Console and drop
+its client ID into this issue — I can't reach the prod console myself.
 
 ## Steps
 
@@ -441,6 +448,15 @@ cached). No workaround — the console click flow is the only path.
 4. Copy the client ID and secret into 1Password at "Prod / OAuth / Google".
 5. Paste the client ID (only) into this issue's notes via `bd note`.
 6. Close this issue when complete.
+
+## Why this needs you (please confirm this is accurate)
+
+I cannot create the OAuth client myself: the Google Cloud Console
+requires interactive auth with the prod service account, which is
+behind your hardware key. What I tried: `gcloud iam service-accounts
+list` (returned only my dev account), `gcloud auth print-access-token`
+(no prod scope), and checking ~/.config/gcloud (no prod credentials
+cached). No workaround — the console click flow is the only path.
 
 ## What unblocks me when this returns
 
@@ -457,11 +473,10 @@ EOF
 
 ```bash
 wyk handoff -create "Which auth provider should staging use?" <<'EOF'
-## Why this needs you (please confirm this is accurate)
+## Summary
 
-Choosing a provider commits us to a vendor contract, which is not
-mine to sign. I ruled out rolling our own (auth is out of scope for
-this milestone) and confirmed both candidates support our OIDC flow.
+Staging needs an auth provider and the choice commits us to a vendor
+contract. Pick Auth0 or Clerk (I recommend Auth0; trade-offs below).
 
 ## Question
 
@@ -473,6 +488,12 @@ Recommendation: A, to keep one vendor until usage justifies a switch.
 
 Reply in a `bd note` on this issue, then bounce it back with H.
 Close it instead if the question is moot.
+
+## Why this needs you (please confirm this is accurate)
+
+Choosing a provider commits us to a vendor contract, which is not
+mine to sign. I ruled out rolling our own (auth is out of scope for
+this milestone) and confirmed both candidates support our OIDC flow.
 
 ## What unblocks me when this returns
 

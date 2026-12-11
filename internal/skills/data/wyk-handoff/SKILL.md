@@ -10,17 +10,18 @@ runbook they can follow. The issue's **description IS that runbook**.
 
 ## First: is this a task or a question?
 
-Decide before you write a word. The runbook's middle section declares
-which, and `wyk handoff` **refuses** a runbook that has neither heading.
+Decide before you write a word. The runbook's actionable section
+declares which, and `wyk handoff` **refuses** a runbook that has neither
+heading.
 
 - **Task** — you need the human to **do** something (click through a
-  UI, rotate a secret, approve a PR). The middle section is
+  UI, rotate a secret, approve a PR). The actionable section is
   `## Steps`: numbered directions they can follow **without
   re-deriving your context** — every command, URL, file path and
   account, in order, then how to verify, then "Close this issue when
   complete." A task with no directions is a wish, not a task.
 - **Question** — you need the human to **answer or decide**
-  something. The middle section is `## Question`: the exact question
+  something. The actionable section is `## Question`: the exact question
   as one sentence ending in `?`, the options you weighed with the
   consequence of each, your recommendation, and where to record the
   answer (a `bd note` on the issue, then bounce back with `H`). Don't
@@ -78,13 +79,19 @@ says `would run handoff hook: …` first, so you know before writing.
 
 ## Write a complete runbook
 
-Three sections, in this order:
+Four sections, in this order. Lead with what the human needs — the
+summary and the steps — and put your justification below it, so they
+see what this is and what to do before any of your reasoning:
 
-1. `## Why this needs you (please confirm this is accurate)` — what
+1. `## Summary` — one or two sentences: what this is and, in plain
+   terms, what the human needs to do (or decide). They read this first.
+2. `## Steps` (task) **or** `## Question` (question) — see above.
+3. `## Why this needs you (please confirm this is accurate)` — what
    you tried (three concrete attempts), the wall you hit, why no
    workaround exists. Phrased as a claim the human can push back on.
-2. `## Steps` (task) **or** `## Question` (question) — see above.
-3. `## What unblocks me when this returns` — the concrete artifact
+   It sits below the actionable section (Steps or Question): the human
+   can act first and only read this to push back if your claim is wrong.
+4. `## What unblocks me when this returns` — the concrete artifact
    you expect back (credential at a known path, URL in a constant, a
    decision in a note), and for a question what you'll do with each
    answer, so the next agent can resume without re-asking.

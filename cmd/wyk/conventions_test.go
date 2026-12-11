@@ -121,13 +121,15 @@ func TestConventions_ProseBodyDocumentsStatusLifecycle(t *testing.T) {
 }
 
 func TestConventions_RunbookSectionsPinned(t *testing.T) {
-	// Three required sections, in this order. Both the schema
-	// shape and the literal headings matter — agent tooling
-	// parses descriptions for these exact strings.
+	// Four required sections, in this order: Summary and Steps lead
+	// (what this is, what to do), then the agent's justification and
+	// resume note. Both the schema shape and the literal headings
+	// matter — agent tooling parses descriptions for these exact strings.
 	c := conventionsStructured()
 	wantHeadings := []string{
-		"## Why this needs you (please confirm this is accurate)",
+		"## Summary",
 		"## Steps",
+		"## Why this needs you (please confirm this is accurate)",
 		"## What unblocks me when this returns",
 	}
 	if len(c.RunbookSections) != len(wantHeadings) {
@@ -144,14 +146,15 @@ func TestConventions_RunbookSectionsPinned(t *testing.T) {
 }
 
 func TestConventions_QuestionSectionsPinned(t *testing.T) {
-	// The QUESTION shape shares the first and last section with the
-	// task shape and swaps "## Steps" for "## Question" in the middle.
-	// `wyk handoff` accepts either middle heading, so the structured
-	// form must advertise both.
+	// The QUESTION shape shares Summary, Why, and Unblocks with the
+	// task shape and swaps "## Steps" for "## Question" as the
+	// actionable second section. `wyk handoff` accepts either
+	// actionable heading, so the structured form must advertise both.
 	c := conventionsStructured()
 	wantHeadings := []string{
-		"## Why this needs you (please confirm this is accurate)",
+		"## Summary",
 		"## Question",
+		"## Why this needs you (please confirm this is accurate)",
 		"## What unblocks me when this returns",
 	}
 	if len(c.QuestionSections) != len(wantHeadings) {
@@ -165,19 +168,21 @@ func TestConventions_QuestionSectionsPinned(t *testing.T) {
 			t.Errorf("question[%d] missing Purpose", i)
 		}
 	}
-	// The headings the lint checks for must be the ones the
-	// conventions teach — by construction, via the shared constants.
+	// The actionable heading the lint checks for must be the one the
+	// conventions teach — by construction, via the shared constants. It
+	// is the second section now (index 1), right after the summary.
 	if c.RunbookSections[1].Heading != runbookHeadingSteps || c.QuestionSections[1].Heading != runbookHeadingQuestion {
-		t.Errorf("middle headings drifted from the lint constants: %q / %q", c.RunbookSections[1].Heading, c.QuestionSections[1].Heading)
+		t.Errorf("actionable headings drifted from the lint constants: %q / %q", c.RunbookSections[1].Heading, c.QuestionSections[1].Heading)
 	}
 }
 
 func TestConventions_ProseBodyDocumentsRequiredSections(t *testing.T) {
-	// The human-readable body MUST mention all three section
+	// The human-readable body MUST mention all four section
 	// headings — that's how a reader learns the convention from
 	// `wyk conventions` alone, without having to dig into the
 	// skill file or CONTRACT.md.
 	for _, want := range []string{
+		"## Summary",
 		"## Why this needs you (please confirm this is accurate)",
 		"## Steps",
 		"## Question",

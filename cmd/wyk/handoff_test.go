@@ -196,14 +196,22 @@ func TestHandoff_TemplatePrintsSkeletonAndExitsZero(t *testing.T) {
 		}
 	})
 	for _, want := range []string{
-		"## Why this needs you (please confirm this is accurate)",
+		"## Summary",
 		"## Steps",
+		"## Why this needs you (please confirm this is accurate)",
 		"## What unblocks me when this returns",
 		"Close this issue when complete.",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("template output missing %q; got:\n%s", want, out)
 		}
+	}
+	// Summary and Steps lead; the agent's justification sits below them.
+	if i, j := strings.Index(out, "## Summary"), strings.Index(out, "## Steps"); i < 0 || j < 0 || i > j {
+		t.Errorf("task template should put ## Summary before ## Steps; got:\n%s", out)
+	}
+	if i, j := strings.Index(out, "## Steps"), strings.Index(out, "## Why this needs you"); i < 0 || j < 0 || i > j {
+		t.Errorf("task template should put ## Steps before ## Why this needs you; got:\n%s", out)
 	}
 }
 
