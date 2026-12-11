@@ -495,14 +495,16 @@ func conventionsStructured() conventionsJSON {
 	// any of the agent's justification.
 	summary := runbookSection{
 		Heading: runbookHeadingSummary,
-		Purpose: "One or two sentences at the top: what this is and, in plain terms, what the human needs to do or decide. The human reads this first, before the steps and well before the agent's justification.",
+		Purpose: "One or two sentences at the top: what this is and, in plain terms, what the human needs to do or decide. The human reads this first, before the actionable section (Steps or Question) and well before the agent's justification.",
 	}
-	// Why sits below the actionable middle now: it's the agent's claim
+	// Why sits below the actionable section now: it's the agent's claim
 	// the human validates only if they want to push back, not the first
-	// thing they must read.
+	// thing they must read. Shared by both shapes, so the wording names
+	// the actionable section generically rather than "Steps" — a question
+	// runbook carries ## Question, not ## Steps.
 	why := runbookSection{
 		Heading: runbookHeadingWhy,
-		Purpose: "Agent's claim of self-verification, placed below the steps. State (a) what was tried (three concrete attempts), (b) where the wall was hit, (c) why no workaround exists. The human is invited to push back by bouncing it back with H if the claim is wrong.",
+		Purpose: "Agent's claim of self-verification, placed below the actionable section (Steps or Question). State (a) what was tried (three concrete attempts), (b) where the wall was hit, (c) why no workaround exists. The human is invited to push back by bouncing it back with H if the claim is wrong.",
 	}
 	unblocks := runbookSection{
 		Heading: runbookHeadingUnblocks,
