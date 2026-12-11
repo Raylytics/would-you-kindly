@@ -3,9 +3,13 @@
 # build jobs the Tier 1 ruleset requires by name, plus the repo's own gates
 # (docs-snapshot drift, backlog-snapshot scrub, govulncheck) and the macOS leg of
 # build + race-tested suite, because wyk is a TUI whose instant-refresh path uses
-# platform-specific fsnotify and it is developed on macOS. Static gates run once,
-# on Linux. Actions are pinned to full commit SHAs (version in the trailing
-# comment), resolved with `gh api` on 2026-10-27; bump deliberately.
+# platform-specific fsnotify and it is developed on macOS. The macOS leg runs on
+# push to main only, NOT on PRs: GitHub's macOS runner scarcity was cancelling it
+# after a ~15m queue wait (0 steps, so timeout-minutes can't catch it), flaking the
+# required check — PRs gate on ubuntu and macOS guards fsnotify post-merge
+# (would-you-kindly-zann). Static gates run once, on Linux. Actions are pinned to
+# full commit SHAs (version in the trailing comment), resolved with `gh api` on
+# 2026-10-27; bump deliberately.
 name: ci
 
 on:
@@ -48,7 +52,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS only on push to main; PRs run ubuntu alone (see header —
+        # macOS runner scarcity was flaking the required check). The `push`
+        # trigger is main-only, so event_name == 'push' means a main push.
+        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     # Bound the job so a hung step — or a macOS runner that strands before it
     # ever runs a step — fails in minutes instead of after GitHub's ~15m
@@ -109,7 +116,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS only on push to main; PRs run ubuntu alone (see test-os).
+        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     # Same rationale as test-os; build is quick (observed <1m) so a tighter
     # bound still leaves ample headroom.
