@@ -26,6 +26,7 @@ jobs:
     # under the go.mod toolchain), gitleaks, whitespace and large-file checks:
     # the same hooks `pre-commit install` runs on a contributor's machine.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -49,6 +50,13 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    # Bound the job so a hung step — or a macOS runner that strands before it
+    # ever runs a step — fails in minutes instead of after GitHub's ~15m
+    # cancel (observed repeatedly on would-you-kindly-zann). Well above the
+    # real runtimes (observed ~1-2m); the race suite carries its own 5m
+    # -timeout, so this is a backstop for hangs that escape it (setup-go,
+    # go mod download, govulncheck, or a deadlock that ignores go's timeout).
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -103,6 +111,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    # Same rationale as test-os; build is quick (observed <1m) so a tighter
+    # bound still leaves ample headroom.
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -118,6 +129,7 @@ jobs:
     needs: test-os
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - run: |
           echo "test-os result: ${{ needs.test-os.result }}"
@@ -126,6 +138,7 @@ jobs:
     needs: build-os
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - run: |
           echo "build-os result: ${{ needs.build-os.result }}"
@@ -134,6 +147,7 @@ jobs:
   pr-title:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: PR title is a Conventional Commit subject
         env:
