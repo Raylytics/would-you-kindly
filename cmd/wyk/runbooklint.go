@@ -19,10 +19,18 @@ import (
 // The headings are the literal markers `wyk handoff` checks for (see
 // checkRunbookShape) and the ones `wyk conventions` / docs/CONTRACT.md
 // document. Change them in one place.
+//
+// Order the human reads them in: Summary first (what this is, at a
+// glance), then the actionable middle (Steps or Question), then the
+// detail the human only needs if they want to push back (Why this needs
+// you) or to understand what the agent is waiting on (What unblocks me).
+// A human opening a handoff sees what it is and what to do before any of
+// the agent's justification.
 const (
-	runbookHeadingWhy      = "## Why this needs you (please confirm this is accurate)"
+	runbookHeadingSummary  = "## Summary"
 	runbookHeadingSteps    = "## Steps"
 	runbookHeadingQuestion = "## Question"
+	runbookHeadingWhy      = "## Why this needs you (please confirm this is accurate)"
 	runbookHeadingUnblocks = "## What unblocks me when this returns"
 )
 

@@ -103,8 +103,9 @@ func TestHandoff_TemplateQuestionPrintsQuestionSkeleton(t *testing.T) {
 		}
 	})
 	for _, want := range []string{
-		runbookHeadingWhy,
+		runbookHeadingSummary,
 		runbookHeadingQuestion,
+		runbookHeadingWhy,
 		runbookHeadingUnblocks,
 		"Recommendation:",
 	} {
@@ -114,6 +115,13 @@ func TestHandoff_TemplateQuestionPrintsQuestionSkeleton(t *testing.T) {
 	}
 	if strings.Contains(out, runbookHeadingSteps) {
 		t.Errorf("question template must not carry a Steps section; got:\n%s", out)
+	}
+	// Summary and the question lead; the justification sits below them.
+	if i, j := strings.Index(out, runbookHeadingSummary), strings.Index(out, runbookHeadingQuestion); i < 0 || j < 0 || i > j {
+		t.Errorf("question template should put Summary before Question; got:\n%s", out)
+	}
+	if i, j := strings.Index(out, runbookHeadingQuestion), strings.Index(out, runbookHeadingWhy); i < 0 || j < 0 || i > j {
+		t.Errorf("question template should put Question before Why this needs you; got:\n%s", out)
 	}
 	// Both skeletons must pass the shape check they exist to satisfy.
 	if err := checkRunbookShape(out); err != nil {

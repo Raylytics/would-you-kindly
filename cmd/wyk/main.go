@@ -767,13 +767,14 @@ func buildSource(dir, me string) (tui.Source, []string, string, error) {
 }
 
 // handoffRunbookTemplate is the TASK skeleton `wyk handoff --template`
-// prints: the human is being asked to DO something, so the middle
-// section is "## Steps" — the directions they follow. It mirrors the
-// three REQUIRED sections in docs/CONTRACT.md so a human filling in a
-// handoff doesn't have to memorize the headings.
-const handoffRunbookTemplate = runbookHeadingWhy + `
-<What you tried (three concrete attempts), the boundary you hit, and why
-no workaround exists. Phrased as a claim the human can push back on.>
+// prints: the human is being asked to DO something, so the actionable
+// section is "## Steps" — the directions they follow. The order
+// mirrors docs/CONTRACT.md so a human filling in a handoff doesn't have
+// to memorize the headings: Summary and Steps first (what this is, what
+// to do), then the agent's justification and resume note below.
+const handoffRunbookTemplate = runbookHeadingSummary + `
+<One or two sentences: what this is and, in plain terms, what you need to
+do. The human reads this first.>
 
 ` + runbookHeadingSteps + `
 <Directions the human can follow WITHOUT re-deriving your context: every
@@ -783,6 +784,10 @@ command, URL, file path, and account involved, in order.>
 3. <how to verify it worked>
 4. Close this issue when complete.
 
+` + runbookHeadingWhy + `
+<What you tried (three concrete attempts), the boundary you hit, and why
+no workaround exists. Phrased as a claim the human can push back on.>
+
 ` + runbookHeadingUnblocks + `
 <The concrete artifact you expect back — a credential at a known path, a
 URL in a constant, a decision recorded here — so the next agent can resume.>
@@ -790,13 +795,13 @@ URL in a constant, a decision recorded here — so the next agent can resume.>
 
 // handoffQuestionTemplate is the QUESTION skeleton `wyk handoff
 // --template -question` prints: the human is being asked to ANSWER or
-// DECIDE, not to do work, so the middle section is "## Question" — the
-// exact question, the options, and the agent's recommendation — rather
-// than "## Steps". The other two sections are the same as the task shape.
-const handoffQuestionTemplate = runbookHeadingWhy + `
-<Why this is the human's call — a decision with consequences you can't
-own (cost, legal, product direction, an irreversible change) or a fact
-only they know. What you already ruled out on your own.>
+// DECIDE, not to do work, so the actionable section is "## Question" —
+// the exact question, the options, and the agent's recommendation —
+// rather than "## Steps". Same order as the task shape: Summary and
+// Question first, the justification and resume note below.
+const handoffQuestionTemplate = runbookHeadingSummary + `
+<One or two sentences: what the decision is and why it is landing with
+you. The human reads this first.>
 
 ` + runbookHeadingQuestion + `
 <The exact question, as one sentence ending in "?".>
@@ -808,6 +813,11 @@ Recommendation: <A or B, and why>.
 
 Answer by replying in a ` + "`bd note`" + ` on this issue (or editing this
 description), then bounce it back with H. Close instead if the question is moot.
+
+` + runbookHeadingWhy + `
+<Why this is the human's call — a decision with consequences you can't
+own (cost, legal, product direction, an irreversible change) or a fact
+only they know. What you already ruled out on your own.>
 
 ` + runbookHeadingUnblocks + `
 <The decision recorded on this issue, and what you'll do with each answer
@@ -861,7 +871,7 @@ func runHandoff(args []string) int {
 	dryRun := fs.Bool("dry-run", false,
 		"print the runbook, labels, and destination ID that would be written without invoking bd; useful for verifying a runbook is well-formed before committing the human to it")
 	template := fs.Bool("template", false,
-		"print the required 3-section runbook skeleton to stdout and exit (no bd writes); pipe it into your editor, fill it in, then run: wyk handoff <id> < filled.md")
+		"print the required 4-section runbook skeleton to stdout and exit (no bd writes); pipe it into your editor, fill it in, then run: wyk handoff <id> < filled.md")
 	question := fs.Bool("question", false,
 		"with -template: print the QUESTION skeleton (## Question — the human answers or decides) instead of the TASK skeleton (## Steps — the human does something)")
 	fs.SetOutput(os.Stderr)

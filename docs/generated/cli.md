@@ -34,7 +34,7 @@ wyk handoff -template -question > runbook.md    # QUESTION skeleton (## Question
 | `-note` | `_(empty)_` | after the handoff lands, append this one-line note to the issue (via bd note) — useful for 'back to you, see X' annotations without nuking the runbook |
 | `-identity` | `_(empty)_` | route this handoff to the named agent identity (adds the src:agent:<name> label) so it lands in that identity's `wyk inbox` when bounced back; falls back to $WYK_AGENT_IDENTITY |
 | `-dry-run` | `false` | print the runbook, labels, and destination ID that would be written without invoking bd; useful for verifying a runbook is well-formed before committing the human to it |
-| `-template` | `false` | print the required 3-section runbook skeleton to stdout and exit (no bd writes); fill it in, then `wyk handoff <id> < filled.md` |
+| `-template` | `false` | print the required 4-section runbook skeleton to stdout and exit (no bd writes); fill it in, then `wyk handoff <id> < filled.md` |
 | `-question` | `false` | with -template: print the QUESTION skeleton (`## Question` — the human answers or decides) instead of the TASK skeleton (`## Steps` — the human does something). The runbook itself must carry one of those two headings or the handoff is refused. |
 
 ## `wyk create`

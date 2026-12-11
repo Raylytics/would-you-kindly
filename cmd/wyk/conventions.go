@@ -172,27 +172,25 @@ The runbook structure (REQUIRED, not optional)
 A handoff is a claim by the agent that the human is genuinely required
 AND a spec of what the agent needs back. Both have to be in the
 runbook. Before writing one, decide which of two things you are
-asking for — the runbook's middle section says which, and 'wyk
+asking for — the runbook's actionable section says which, and 'wyk
 handoff' REJECTS a runbook that has neither heading:
 
   - A TASK: you need the human to DO something (click through a UI,
-    rotate a secret, approve a PR). Middle section is "## Steps" —
+    rotate a secret, approve a PR). Actionable section is "## Steps" —
     the directions they follow. A task without directions is not a
     task, it's a wish.
   - A QUESTION: you need the human to ANSWER or DECIDE something.
-    Middle section is "## Question" — the exact question, the options
-    you weighed, and your recommendation. Do not dress a question up
-    as steps ("1. Decide X") and do not hand off a question that a
-    reply in the current conversation would answer — ask it there.
+    Actionable section is "## Question" — the exact question, the
+    options you weighed, and your recommendation. Do not dress a
+    question up as steps ("1. Decide X") and do not hand off a question
+    that a reply in the current conversation would answer — ask it there.
 
-Every handoff description includes three sections:
+Every handoff description includes four sections, in this order — the
+human reads what this is and what to do before any of your justification:
 
-  ## Why this needs you (please confirm this is accurate)
-      Two-line statement of (a) what the agent tried (three concrete
-      attempts), (b) where it hit the wall, (c) why no workaround
-      exists. Phrased as a CLAIM the human is asked to validate —
-      if it's wrong, the human bounces back with H and the agent
-      tries harder.
+  ## Summary
+      One or two sentences: what this is and, in plain terms, what the
+      human needs to do (or decide). The human reads this first.
 
   ## Steps                                (TASK shape)
       Numbered directions the human can follow without re-deriving
@@ -205,6 +203,14 @@ Every handoff description includes three sections:
       considered with the consequence of each, your recommendation,
       and where to record the answer (a bd note on the issue, then
       bounce back with H).
+
+  ## Why this needs you (please confirm this is accurate)
+      Two-line statement of (a) what the agent tried (three concrete
+      attempts), (b) where it hit the wall, (c) why no workaround
+      exists. Phrased as a CLAIM the human is asked to validate —
+      if it's wrong, the human bounces back with H and the agent
+      tries harder. It sits below the steps so the human can act
+      first and only read it to push back.
 
   ## What unblocks me when this returns
       The artifact the agent expects to find when this comes back
@@ -222,15 +228,18 @@ Example: file a P1 human TASK directly with bd create
         --labels="human,src:agent" \
         --title="<imperative>" \
         --description="$(cat <<'RUNBOOK'
-    ## Why this needs you (please confirm this is accurate)
-    I cannot <X> because <capability lacked>. What I tried: <three
-    attempts>. No workaround because <reason>.
+    ## Summary
+    <One or two sentences: what this is and what you need to do.>
 
     ## Steps
     1. <command / URL / file, in order>
     2. ...
     3. <verify it worked>
     4. Close this issue when complete.
+
+    ## Why this needs you (please confirm this is accurate)
+    I cannot <X> because <capability lacked>. What I tried: <three
+    attempts>. No workaround because <reason>.
 
     ## What unblocks me when this returns
     <concrete artifact>
@@ -241,9 +250,9 @@ Example: file a human QUESTION
 ------------------------------
 
     wyk handoff -create "Which auth provider should staging use?" <<'RUNBOOK'
-    ## Why this needs you (please confirm this is accurate)
-    Picking a provider commits us to a vendor contract; not my call.
-    I ruled out <X> because <reason>.
+    ## Summary
+    Staging needs an auth provider and the choice commits us to a vendor
+    contract — pick Auth0 or Clerk (my recommendation and the trade-offs below).
 
     ## Question
     Should staging use Auth0 or Clerk?
@@ -251,6 +260,10 @@ Example: file a human QUESTION
     - B: Clerk — cheaper; another vendor to onboard.
     Recommendation: A, to keep one vendor.
     Reply in a bd note on this issue, then bounce back with H.
+
+    ## Why this needs you (please confirm this is accurate)
+    Picking a provider commits us to a vendor contract; not my call.
+    I ruled out <X> because <reason>.
 
     ## What unblocks me when this returns
     The choice in a note. A → I reuse prod's tenant config; B → I open
@@ -359,10 +372,11 @@ type conventionsJSON struct {
 	PreferredCommand string           `json:"preferred_command"`
 	BdCreateExample  string           `json:"bd_create_example"`
 	RunbookSections  []runbookSection `json:"runbook_sections"`
-	// QuestionSections is the QUESTION-shaped runbook: same first and
-	// last section as RunbookSections, "## Question" in the middle
-	// instead of "## Steps". `wyk handoff` accepts a runbook that
-	// carries either middle heading and rejects one with neither.
+	// QuestionSections is the QUESTION-shaped runbook: the same Summary,
+	// Why, and Unblocks sections as RunbookSections, with "## Question"
+	// as the actionable second section instead of "## Steps". `wyk
+	// handoff` accepts a runbook that carries either actionable heading
+	// and rejects one with neither.
 	QuestionSections []runbookSection `json:"question_sections"`
 	ContractURL      string           `json:"contract_url"`
 	// HandoffHook says whether this machine mirrors handoffs into
@@ -437,7 +451,7 @@ type statusGuidance struct {
 	When   string `json:"when"`
 }
 
-// runbookSection is one of the three required sections in a wyk
+// runbookSection is one of the four required sections in a wyk
 // handoff runbook (task or question shape). The Heading is the
 // literal text the agent writes; Purpose is what the section is for
 // (consumed by agent tooling, not rendered to the human).
@@ -477,32 +491,43 @@ func conventionsStructured() conventionsJSON {
 	}
 	c.PreferredCommand = "wyk handoff <id>   (or 'wyk handoff -create \"<title>\"' to file + hand off in one step)"
 	c.BdCreateExample = `bd create --priority=1 --type=task --labels="human,src:agent" --title="<imperative>" --description="<runbook with required sections>"`
+	// Summary leads: the human reads what this is and what to do before
+	// any of the agent's justification.
+	summary := runbookSection{
+		Heading: runbookHeadingSummary,
+		Purpose: "One or two sentences at the top: what this is and, in plain terms, what the human needs to do or decide. The human reads this first, before the steps and well before the agent's justification.",
+	}
+	// Why sits below the actionable middle now: it's the agent's claim
+	// the human validates only if they want to push back, not the first
+	// thing they must read.
 	why := runbookSection{
 		Heading: runbookHeadingWhy,
-		Purpose: "Agent's claim of self-verification. State (a) what was tried (three concrete attempts), (b) where the wall was hit, (c) why no workaround exists. The human is invited to push back by bouncing it back with H if the claim is wrong.",
+		Purpose: "Agent's claim of self-verification, placed below the steps. State (a) what was tried (three concrete attempts), (b) where the wall was hit, (c) why no workaround exists. The human is invited to push back by bouncing it back with H if the claim is wrong.",
 	}
 	unblocks := runbookSection{
 		Heading: runbookHeadingUnblocks,
 		Purpose: "The concrete artifact the agent expects to find when the issue returns (credential at known path, URL in a constant, decision in the description). The next agent that picks up the bounce-back needs this to resume.",
 	}
-	// TASK shape: the human is asked to DO something, so the middle
-	// section is the directions they follow.
+	// TASK shape: the human is asked to DO something, so the actionable
+	// section is the directions they follow — up top, right after the summary.
 	c.RunbookSections = []runbookSection{
-		why,
+		summary,
 		{
 			Heading: runbookHeadingSteps,
 			Purpose: "Numbered directions the human can follow without re-deriving the agent's context: every command, URL, file path and account involved, in order, then a verification step. Last step is 'Close this issue when complete.' A task with no directions is rejected by wyk handoff.",
 		},
+		why,
 		unblocks,
 	}
 	// QUESTION shape: the human is asked to ANSWER or DECIDE, so the
-	// middle section is the question itself, not steps.
+	// actionable section is the question itself, not steps.
 	c.QuestionSections = []runbookSection{
-		why,
+		summary,
 		{
 			Heading: runbookHeadingQuestion,
 			Purpose: "The exact question as one sentence ending in '?', the options considered with the consequence of each, the agent's recommendation, and where to record the answer (a bd note on the issue, then bounce back with H). Use this instead of dressing a decision up as steps; and if a reply in the current conversation would answer it, ask there instead of handing off.",
 		},
+		why,
 		unblocks,
 	}
 	c.ContractURL = "https://github.com/raylytics/would-you-kindly/blob/main/docs/CONTRACT.md"
