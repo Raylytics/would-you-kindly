@@ -5,6 +5,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries are generated from Conventional Commits by [git-cliff](https://git-cliff.org).
 
+## [0.10.1] - 2026-12-17
+
+### Added
+
+- **cli:** Lead handoff runbooks with a summary and the steps (#74) ([5801bd4](https://github.com/raylytics/would-you-kindly/commit/5801bd49adf83455870d6207d580c5a85b2a7b67))
+- **tui:** Show the bd comment thread in the detail view (#82) ([ae48be3](https://github.com/raylytics/would-you-kindly/commit/ae48be3e90740ee9c0dad69aebfe1d5d78e275d8))
+
+### Fixed
+
+- **cli:** Stop reporting landed bd writes as timed-out failures (#76) ([422f774](https://github.com/raylytics/would-you-kindly/commit/422f7746cb1d4d5d022920c91d86cc0d3236511d))
+- **cli:** Keep issues deferred to a later date out of the inbox (#80) ([87c3c15](https://github.com/raylytics/would-you-kindly/commit/87c3c15f6ff0d9662cdd858eeb0a7544f956815b))
+- **tui:** Fire the handoff hook when a human issue is reopened (#77) ([74197cf](https://github.com/raylytics/would-you-kindly/commit/74197cfd8fcd197a8664c848baf089d2bc00e017))
+- **hooks:** Name the main checkout, not the worktree, in hook payloads (#78) ([bc93459](https://github.com/raylytics/would-you-kindly/commit/bc93459197c4d6e0aeb18663de6fa680768878ae))
+- **docs:** Say why backlog-snapshot failed instead of a jq error (#81) ([9ba24d6](https://github.com/raylytics/would-you-kindly/commit/9ba24d689852bb504c63717c45a8d319a9b27cdb))
+
 ## [0.10.0] - 2026-12-09
 
 ### Changed
@@ -1966,7 +1981,8 @@ through multiple roborev rounds.
   real bd issues.
 - Any background daemon.
 
-[Unreleased]: https://github.com/raylytics/would-you-kindly/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/raylytics/would-you-kindly/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/raylytics/would-you-kindly/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/raylytics/would-you-kindly/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/raylytics/would-you-kindly/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/raylytics/would-you-kindly/compare/v0.8.2...v0.9.0
