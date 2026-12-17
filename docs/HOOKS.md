@@ -56,7 +56,7 @@ so a hostile issue title cannot become a shell command.
 
 | Event     | Fires after…                                                                  | Where                                                 |
 | --------- | ----------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `handoff` | the `human` label is added and the runbook written                            | `wyk handoff`, `wyk handoff -create`, TUI `H` / bulk `H` / `:label human` |
+| `handoff` | the `human` label is added and the runbook written, or a closed human-labelled issue is reopened | `wyk handoff`, `wyk handoff -create`, TUI `H` / bulk `H` / `:label human`, TUI reopen (`a` on a closed issue, `u` / ctrl+z undo) |
 | `bounce`  | the `human` label is removed — the human sent it back to the agent            | TUI `H` on a human row, `wyk hook dispatch bounce <id>` |
 | `close`   | a human-labelled issue is closed                                              | TUI close, post-commit auto-close, `dispatch`         |
 | `ping`    | nothing — a probe with no issue, so a script can prove it starts and connects | `wyk doctor`, `wyk hook dispatch ping`                |
@@ -248,10 +248,11 @@ A real adapter, in whatever language, should:
 1. Read all of stdin, parse the JSON, check `schema_version == 1`.
 2. On `ping`: verify its own configuration (credentials, reachability)
    and exit 0 without side effects.
-3. On `handoff`: if `external.ref` is present, update that record;
-   otherwise look the issue up by a key it derives (`repo.name` +
-   `issue.id` is stable), create the record if absent, and print
-   `{"ref": …, "url": …}`.
+3. On `handoff`: if `external.ref` is present, update that record,
+   and reopen it if it was completed: a `handoff` can follow a `close`
+   when the issue is reopened. Otherwise look the issue up by a key it
+   derives (`repo.name` + `issue.id` is stable), create the record if
+   absent, and print `{"ref": …, "url": …}`.
 4. On `bounce` and `close`: complete or archive the record named by
    `external.ref` (or found by the derived key). Print nothing, or the
    same `ref`.
