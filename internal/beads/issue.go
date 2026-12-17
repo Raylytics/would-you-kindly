@@ -97,6 +97,12 @@ type Issue struct {
 	DependencyCount int          `json:"dependency_count,omitempty"`
 	DependentCount  int          `json:"dependent_count,omitempty"`
 	CommentCount    int          `json:"comment_count,omitempty"`
+	// Comments is bd's comment thread (`bd comments add`). `bd show`
+	// embeds it; list, ready and query do not, so it is filled only on
+	// an issue read through Show (the TUI's detail view, the hook
+	// payload). Tools write here too: BasicDo's agent runner relays the
+	// owner's completion notes as comments (would-you-kindly-4hgm).
+	Comments []Comment `json:"comments,omitempty"`
 
 	// Repo and Branch are decorations a multi-repo Source attaches
 	// after fetching — they are NOT part of bd's JSON. The json:"-"
@@ -180,4 +186,13 @@ func (i Issue) IsAgentOwned() bool {
 // DeferUntil (no defer date) never is.
 func (i Issue) DeferredPast(now time.Time) bool {
 	return !i.DeferUntil.IsZero() && i.DeferUntil.After(now)
+}
+
+// Comment is one entry in an issue's bd comment thread, as `bd show
+// --json` and `bd comments --json` emit it.
+type Comment struct {
+	ID        string    `json:"id,omitempty"`
+	Author    string    `json:"author,omitempty"`
+	Text      string    `json:"text"`
+	CreatedAt time.Time `json:"created_at,omitzero"`
 }

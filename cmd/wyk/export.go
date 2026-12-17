@@ -233,6 +233,7 @@ func filterDumpSince(dump exportDump, cutoff time.Time) exportDump {
 func slimIssue(i beads.Issue) beads.Issue {
 	i.Description = ""
 	i.Notes = ""
+	i.Comments = nil
 	i.AcceptanceCriteria = ""
 	i.Design = ""
 	i.CreatedAt = time.Time{}

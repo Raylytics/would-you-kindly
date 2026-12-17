@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -288,6 +289,24 @@ func (m Model) handleYankDetailBody() (tea.Model, tea.Cmd) {
 		}
 		b.WriteString(i.Notes)
 	}
+	// The comment thread follows, as the detail view shows it, each under
+	// its author and absolute time (a relative age goes stale on paste).
+	for _, c := range commentThread(i.Comments) {
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		var by []string
+		if a := strings.TrimSpace(c.Author); a != "" {
+			by = append(by, a)
+		}
+		if !c.CreatedAt.IsZero() {
+			by = append(by, c.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"))
+		}
+		if len(by) > 0 {
+			b.WriteString(strings.Join(by, ", ") + ":\n")
+		}
+		b.WriteString(c.Text)
+	}
 	payload := b.String()
 	if payload == "" {
 		m.setStatus("nothing to copy (instructions and comments are empty)")
@@ -562,7 +581,6 @@ func detailBody(i beads.Issue, width int, deps, dependents []beads.Issue, depsEr
 	for _, sec := range []struct{ label, body string }{
 		{"acceptance criteria", i.AcceptanceCriteria},
 		{"design", i.Design},
-		{"comments", i.Notes},
 	} {
 		if strings.TrimSpace(sec.body) == "" {
 			continue
@@ -572,6 +590,7 @@ func detailBody(i beads.Issue, width int, deps, dependents []beads.Issue, depsEr
 		b.WriteString("\n")
 		b.WriteString(wrap(sanitizeBlock(sec.body)))
 	}
+	writeCommentsSection(&b, i, wrap)
 	// deps occupy global indices [0, len(deps)); dependents follow, so
 	// the dependents section's selection offset is len(deps).
 	selLine := -1
@@ -582,6 +601,65 @@ func detailBody(i beads.Issue, width int, deps, dependents []beads.Issue, depsEr
 		selLine = l
 	}
 	return b.String(), selLine
+}
+
+// writeCommentsSection appends the "comments" section: first the notes
+// text (what the `c` key and `bd note` append to), then bd's own comment
+// thread (`bd comments add`), oldest first so the newest reads last, each
+// under its author and age. Tools write to the thread: BasicDo's agent
+// runner relays the owner's completion notes there, which the detail
+// view did not show (would-you-kindly-4hgm). The section collapses when
+// both are empty, like the others.
+func writeCommentsSection(b *strings.Builder, i beads.Issue, wrap func(string) string) {
+	notes := strings.TrimSpace(i.Notes) != ""
+	thread := commentThread(i.Comments)
+	if !notes && len(thread) == 0 {
+		return
+	}
+	b.WriteString("\n\n")
+	b.WriteString(detailLabelStyle.Render("comments"))
+	b.WriteString("\n")
+	if notes {
+		b.WriteString(wrap(sanitizeBlock(i.Notes)))
+	}
+	for k, c := range thread {
+		if notes || k > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(detailLabelStyle.Render(commentByline(c)))
+		b.WriteString("\n")
+		b.WriteString(wrap(sanitizeBlock(c.Text)))
+	}
+}
+
+// commentThread returns the comments with text, oldest first. bd already
+// lists them in creation order; the stable sort makes "newest last" a
+// property of the view rather than of bd's output.
+func commentThread(cs []beads.Comment) []beads.Comment {
+	out := make([]beads.Comment, 0, len(cs))
+	for _, c := range cs {
+		if strings.TrimSpace(c.Text) != "" {
+			out = append(out, c)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b beads.Comment) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	return out
+}
+
+// commentByline is the dimmed line over a comment: who wrote it and how
+// long ago, either part dropped when bd did not supply it.
+func commentByline(c beads.Comment) string {
+	var parts []string
+	if a := strings.TrimSpace(c.Author); a != "" {
+		parts = append(parts, sanitizeInline(a))
+	}
+	if !c.CreatedAt.IsZero() {
+		parts = append(parts, relTime(c.CreatedAt))
+	}
+	if len(parts) == 0 {
+		return "comment"
+	}
+	return strings.Join(parts, " · ")
 }
 
 // writeDepSection appends one collapsing dependency section to b. It
@@ -787,11 +865,14 @@ func detailFactLines(i beads.Issue) []detailFact {
 	if !i.StartedAt.IsZero() {
 		activity = append(activity, "started "+relTime(i.StartedAt))
 	}
-	switch {
-	case i.CommentCount == 1:
+	// bd list carries comment_count; bd show carries the comments and
+	// no count, so once the detail view has enriched the issue the count
+	// comes from the thread itself.
+	switch n := max(i.CommentCount, len(i.Comments)); {
+	case n == 1:
 		activity = append(activity, "1 comment")
-	case i.CommentCount > 1:
-		activity = append(activity, fmt.Sprintf("%d comments", i.CommentCount))
+	case n > 1:
+		activity = append(activity, fmt.Sprintf("%d comments", n))
 	}
 	if len(activity) > 0 {
 		out = append(out, detailFact{"activity", strings.Join(activity, " · ")})

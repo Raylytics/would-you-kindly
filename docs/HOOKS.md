@@ -128,8 +128,11 @@ Field by field:
   been tested with.
 - **`issue`** — the bd issue exactly as `bd show --json` returned it at
   that moment: labels, notes, `due_at` (from `wyk handoff -create -due`
-  or `bd update --due`), `external_ref`, dependencies, timestamps.
-  Absent for `ping`. Empty optional fields are omitted.
+  or `bd update --due`), `external_ref`, dependencies, timestamps, and
+  the `comments` thread (each with `author`, `text` and `created_at`).
+  Absent for `ping`. Empty optional fields are omitted. An adapter that
+  writes comments back to bd sees its own comments here on later
+  events, so match them by a marker of its own before acting on them.
 - **`runbook`**, **`runbook_kind`** — the issue description at the
   moment of the event; for a handoff that is the runbook the human will
   follow. `runbook_kind` is `task` (it has a `## Steps` heading),

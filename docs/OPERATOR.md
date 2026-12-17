@@ -609,11 +609,13 @@ After any write, the list refetches and a status banner appears
 above the help bar (e.g. `closed wyk-42`, or `close wyk-42 failed: …`).
 
 The detail view (`enter` on a row) shows the issue's full
-description and any accumulated notes (added via `c` or `bd note`).
-Notes lazy-load via a `bd show` call on entry, so the section
-appears a beat after the rest of the detail view. In the detail
-view, `y` copies the instructions (the description body) to the
-clipboard.
+description and a **comments** section: any accumulated notes (added
+via `c` or `bd note`), then the issue's bd comment thread (`bd comments
+add`, which other tools write to, such as BasicDo's relayed completion
+notes), oldest first, each under its author and age. Both lazy-load
+via a `bd show` call on entry, so the section appears a beat after the
+rest of the detail view. In the detail view, `y` copies the
+instructions and the comments section to the clipboard.
 
 On a terminal of at least 140×36 the detail is a **pane** next to the
 list instead of a separate screen (the layout roborev's TUI uses): it
