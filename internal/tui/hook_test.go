@@ -78,7 +78,8 @@ func TestHookEventFor(t *testing.T) {
 		{"close", agent, ""},
 		{"label:urgent", agent, ""},
 		{"note", human, ""},
-		{"reopen", human, ""},
+		{"reopen", human, hookEventHandoff},
+		{"reopen", agent, ""},
 	}
 	for _, c := range cases {
 		if got := hookEventFor(c.action, c.issue); got != c.want {
@@ -370,5 +371,79 @@ func TestHook_EmptyIssueIsNeverSent(t *testing.T) {
 	_, cmd := m.Update(writeMsg{action: "label:human", id: "a-2"})
 	if _, ok := findHookMsg(cmd); ok || len(f.calls) != 0 {
 		t.Errorf("a write result without its issue must not fire the hook; calls=%v", f.calls)
+	}
+}
+
+// Closing a human task completes its mirror; undoing the close (u)
+// must reopen it, so the hook hears "handoff" for the reopened issue
+// (would-you-kindly-w4oa). An agent task's undo stays silent.
+func TestHook_UndoCloseOfHumanIssueFiresHandoff(t *testing.T) {
+	f := &stubFirer{wants: true}
+	m, s := hookedModel(t, f)
+	human := m.visible[0]
+	if !human.IsHuman() {
+		t.Fatalf("test setup: expected the human row first, got %+v", human)
+	}
+	model, _ := m.Update(writeMsg{action: "close", id: human.ID, issue: human})
+	m = model.(Model)
+	if m.lastClosed.ID != human.ID {
+		t.Fatalf("test setup: close did not record lastClosed (got %q)", m.lastClosed.ID)
+	}
+	f.calls = nil
+
+	model, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
+	m = model.(Model)
+	wm, ok := cmd().(writeMsg)
+	if !ok || wm.action != "reopen" || len(s.reopened) != 1 {
+		t.Fatalf("u should dispatch a reopen write; got %+v, reopened=%v", wm, s.reopened)
+	}
+	if len(f.calls) != 0 {
+		t.Fatalf("hook fired before the reopen landed: %v", f.calls)
+	}
+	_, cmd = m.Update(wm)
+	hm, ok := findHookMsg(cmd)
+	if !ok || hm.event != hookEventHandoff {
+		t.Fatalf("undo of a human close should fire handoff; got ok=%v %+v", ok, hm)
+	}
+	if len(f.calls) != 1 || !strings.HasPrefix(f.calls[0], "handoff "+human.ID) {
+		t.Errorf("hook calls = %v, want one handoff for %s", f.calls, human.ID)
+	}
+}
+
+func TestHook_UndoCloseOfAgentIssueIsSilent(t *testing.T) {
+	f := &stubFirer{wants: true}
+	m, _ := hookedModel(t, f)
+	agent := m.visible[1]
+	if agent.IsHuman() {
+		t.Fatalf("test setup: expected an agent row second, got %+v", agent)
+	}
+	model, _ := m.Update(writeMsg{action: "close", id: agent.ID, issue: agent})
+	m = model.(Model)
+	model, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
+	m = model.(Model)
+	_, cmd = m.Update(cmd())
+	if _, ok := findHookMsg(cmd); ok || len(f.calls) != 0 {
+		t.Errorf("undo of an agent close must not reach the hook; calls=%v", f.calls)
+	}
+}
+
+// `a` on a closed human issue in the detail view reopens it; the hook
+// hears "handoff" exactly as for the list's undo.
+func TestHook_DetailReopenOfHumanIssueFiresHandoff(t *testing.T) {
+	f := &stubFirer{wants: true}
+	m, _ := hookedModel(t, f)
+	closed := m.visible[0]
+	closed.Status = "closed"
+	m.detailIssue = closed
+	m.mode = modeDetail
+	model, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	m = model.(Model)
+	wm, ok := cmd().(writeMsg)
+	if !ok || wm.action != "reopen" {
+		t.Fatalf("a on a closed issue should dispatch reopen; got %+v", wm)
+	}
+	_, cmd = m.Update(wm)
+	if hm, ok := findHookMsg(cmd); !ok || hm.event != hookEventHandoff {
+		t.Fatalf("detail reopen of a human issue should fire handoff; got ok=%v %+v", ok, hm)
 	}
 }

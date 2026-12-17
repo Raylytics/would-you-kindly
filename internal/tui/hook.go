@@ -52,6 +52,14 @@ func (m Model) WithHandoffHook(h HookFirer) Model {
 // implies, or "" when the write is not a human-label transition.
 // issue is the row as the model knew it BEFORE the write: for a close
 // its labels say whether this was a human's task.
+//
+// Reopening a human-labelled issue (`a` on a closed issue in the detail
+// view, `u` / ctrl+z undo of a close) hands it back to the human: bd
+// keeps labels through a close, so the reopened issue is open with
+// `human` again. That is a `handoff`, so the adapter reopens the mirror
+// the close completed. Without it the mirror stayed completed and
+// BasicDo's agent runner closed the bd issue again
+// (would-you-kindly-w4oa).
 func hookEventFor(action string, issue beads.Issue) string {
 	switch action {
 	case "flag", "label:human":
@@ -61,6 +69,10 @@ func hookEventFor(action string, issue beads.Issue) string {
 	case "close":
 		if issue.IsHuman() {
 			return hookEventClose
+		}
+	case "reopen":
+		if issue.IsHuman() {
+			return hookEventHandoff
 		}
 	}
 	return ""
