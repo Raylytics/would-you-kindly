@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -23,30 +24,60 @@ type fakeClaimClient struct {
 	calls    []string
 	meta     beads.Metadata
 	noteText string
+	// writeErr is returned by the lease writes other than Claim
+	// (SetMetadata, Reassign, Release). land applies a failing write to
+	// issue anyway — bd was only slow — so the re-read sees it.
+	writeErr error
+	land     bool
+	// reReadErr, when set, fails every Show after the first write.
+	reReadErr error
+	wrote     bool
 }
 
 func (f *fakeClaimClient) Show(context.Context, string) (beads.Issue, error) {
 	f.calls = append(f.calls, "show")
+	if f.wrote && f.reReadErr != nil {
+		return beads.Issue{}, f.reReadErr
+	}
 	return f.issue, f.showErr
 }
+
+// apply lands a write on the fake's issue when it succeeds or when land
+// says a failing write committed anyway.
+func (f *fakeClaimClient) apply(err error, mutate func(*beads.Issue)) error {
+	f.wrote = true
+	if err == nil || f.land {
+		mutate(&f.issue)
+	}
+	return err
+}
+
 func (f *fakeClaimClient) Claim(_ context.Context, _, actor string, meta beads.Metadata) error {
 	f.calls = append(f.calls, "claim:"+actor)
 	f.meta = meta
+	f.wrote = true
+	if f.land {
+		f.issue.Assignee, f.issue.Status, f.issue.Metadata = actor, "in_progress", meta
+	}
 	return f.claimErr
 }
 func (f *fakeClaimClient) Reassign(_ context.Context, _, actor string, meta beads.Metadata) error {
 	f.calls = append(f.calls, "reassign:"+actor)
 	f.meta = meta
-	return nil
+	return f.apply(f.writeErr, func(i *beads.Issue) {
+		i.Assignee, i.Status, i.Metadata = actor, "in_progress", meta
+	})
 }
 func (f *fakeClaimClient) SetMetadata(_ context.Context, _ string, meta beads.Metadata) error {
 	f.calls = append(f.calls, "setmeta")
 	f.meta = meta
-	return nil
+	return f.apply(f.writeErr, func(i *beads.Issue) { i.Metadata = meta })
 }
 func (f *fakeClaimClient) Release(_ context.Context, _, actor string, keys []string) error {
 	f.calls = append(f.calls, "release:"+actor+":"+strings.Join(keys, ","))
-	return nil
+	return f.apply(f.writeErr, func(i *beads.Issue) {
+		i.Assignee, i.Status, i.Metadata = "", "open", nil
+	})
 }
 func (f *fakeClaimClient) SetAssignee(_ context.Context, _ string, who string) error {
 	f.calls = append(f.calls, "assign:"+who)
@@ -656,5 +687,121 @@ func TestTUIClaimer(t *testing.T) {
 	c.me = ""
 	if _, err := c.Claim(context.Background(), beads.Issue{ID: "x-3"}); err == nil || !strings.Contains(err.Error(), identityEnvVar) {
 		t.Errorf("empty identity err = %v", err)
+	}
+}
+
+// errBDUpdateTimeout is what a lease write whose bd call outlived its deadline
+// returns.
+var errBDUpdateTimeout = fmt.Errorf("bd update: timed out after 30.02s: %w", beads.ErrTimedOut)
+
+// A claim whose bd call timed out but which landed is a claim: the
+// re-read finds our exact stamp, so wyk reports success instead of the
+// false failure seen on ebay-watchlist-watch-uolg (would-you-kindly-5zbx).
+func TestClaimIssue_TimedOutClaimThatLandedSucceeds(t *testing.T) {
+	f := &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "open"}, claimErr: errBDUpdateTimeout, land: true}
+	out, err := claimIssue(context.Background(), f, "x-1", baseOpts())
+	if err != nil {
+		t.Fatalf("err = %v, want success: the claim landed", err)
+	}
+	if out.Action != actionClaimed || !out.BDTimedOut {
+		t.Fatalf("out = %+v, want claimed with bd_timed_out", out)
+	}
+	if strings.Join(f.calls, " ") != "show claim:claude-a show" {
+		t.Fatalf("calls = %v, want the claim then one re-read", f.calls)
+	}
+}
+
+func TestClaimIssue_TimedOutClaimThatDidNotLandSaysRetryIsSafe(t *testing.T) {
+	f := &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "open"}, claimErr: errBDUpdateTimeout}
+	_, err := claimIssue(context.Background(), f, "x-1", baseOpts())
+	if err == nil || !errors.Is(err, beads.ErrTimedOut) || !strings.Contains(err.Error(), "retry is safe") {
+		t.Fatalf("err = %v, want the timeout, annotated that the claim did not land", err)
+	}
+}
+
+// An older stamp of ours is not proof: only the expiry this call wrote
+// is, so a re-read showing a previous lease of mine is "did not land".
+func TestStampLanded(t *testing.T) {
+	stamp := lease.Stamp("claude-a", claimNow.Add(2*time.Hour), "feat/x")
+	mine := beads.Issue{Assignee: "claude-a", Metadata: beads.Metadata{
+		lease.KeyOwner: "claude-a", lease.KeyUntil: stampAt(claimNow.Add(2 * time.Hour))}}
+	older := beads.Issue{Assignee: "claude-a", Metadata: beads.Metadata{
+		lease.KeyOwner: "claude-a", lease.KeyUntil: stampAt(claimNow.Add(-time.Hour))}}
+	unassigned := beads.Issue{Metadata: mine.Metadata}
+	cases := []struct {
+		name     string
+		cur      beads.Issue
+		assignee string
+		want     bool
+	}{
+		{"this call's stamp and assignee", mine, "claude-a", true},
+		{"an older stamp of mine", older, "claude-a", false},
+		{"stamp without the assignee a claim sets", unassigned, "claude-a", false},
+		{"renew checks the stamp only", unassigned, "", true},
+		{"nothing written", beads.Issue{}, "", false},
+	}
+	for _, c := range cases {
+		if got := stampLanded(c.cur, stamp, c.assignee); got != c.want {
+			t.Errorf("%s: stampLanded = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestClaimIssue_TimedOutClaimAndFailedReReadSaysCheck(t *testing.T) {
+	f := &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "open"}, claimErr: errBDUpdateTimeout, reReadErr: errors.New("still slow")}
+	_, err := claimIssue(context.Background(), f, "x-1", baseOpts())
+	if err == nil || !strings.Contains(err.Error(), "bd show x-1") || !strings.Contains(err.Error(), "still slow") {
+		t.Fatalf("err = %v, want it to say check bd show and why the re-read failed", err)
+	}
+}
+
+func TestClaimIssue_TimedOutRenewThatLandedSucceeds(t *testing.T) {
+	f := &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "in_progress", Assignee: "claude-a", Metadata: beads.Metadata{
+		lease.KeyOwner: "claude-a", lease.KeyUntil: stampAt(claimNow.Add(10 * time.Minute))}}, writeErr: errBDUpdateTimeout, land: true}
+	out, err := claimIssue(context.Background(), f, "x-1", baseOpts())
+	if err != nil || out.Action != actionRenewed || !out.BDTimedOut {
+		t.Fatalf("out=%+v err=%v, want a renewal flagged bd_timed_out", out, err)
+	}
+}
+
+func TestClaimIssue_TimedOutRenewThatDidNotLandFails(t *testing.T) {
+	f := &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "in_progress", Assignee: "claude-a", Metadata: beads.Metadata{
+		lease.KeyOwner: "claude-a", lease.KeyUntil: stampAt(claimNow.Add(10 * time.Minute))}}, writeErr: errBDUpdateTimeout}
+	if _, err := claimIssue(context.Background(), f, "x-1", baseOpts()); err == nil || !strings.Contains(err.Error(), "did not land") {
+		t.Fatalf("err = %v, want did-not-land", err)
+	}
+}
+
+func TestClaimIssue_TimedOutTakeoverThatLandedSucceeds(t *testing.T) {
+	f := &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "in_progress", Assignee: "codex-1", Metadata: beads.Metadata{
+		lease.KeyOwner: "codex-1", lease.KeyUntil: stampAt(claimNow.Add(-time.Hour))}}, writeErr: errBDUpdateTimeout, land: true}
+	out, err := claimIssue(context.Background(), f, "x-1", baseOpts())
+	if err != nil || out.Action != actionTookOver || !out.BDTimedOut {
+		t.Fatalf("out=%+v err=%v, want a takeover flagged bd_timed_out", out, err)
+	}
+	if f.noteText == "" {
+		t.Error("the takeover note should still be written after a landed takeover")
+	}
+}
+
+func TestReleaseIssue_TimedOutReleaseThatLandedSucceeds(t *testing.T) {
+	f := &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "in_progress", Assignee: "claude-a", Metadata: beads.Metadata{
+		lease.KeyOwner: "claude-a", lease.KeyUntil: stampAt(claimNow.Add(time.Hour))}}, writeErr: errBDUpdateTimeout, land: true}
+	out, err := releaseIssue(context.Background(), f, "x-1", baseOpts())
+	if err != nil || !out.BDTimedOut {
+		t.Fatalf("out=%+v err=%v, want a release flagged bd_timed_out", out, err)
+	}
+}
+
+// Only a timeout is ambiguous; any other write error is final and is not
+// re-read.
+func TestClaimIssue_NonTimeoutWriteErrorIsNotReRead(t *testing.T) {
+	f := &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "in_progress", Assignee: "claude-a", Metadata: beads.Metadata{
+		lease.KeyOwner: "claude-a", lease.KeyUntil: stampAt(claimNow.Add(10 * time.Minute))}}, writeErr: errors.New("bd: database locked")}
+	if _, err := claimIssue(context.Background(), f, "x-1", baseOpts()); err == nil || strings.Contains(err.Error(), "re-read") {
+		t.Fatalf("err = %v, want the bd error unannotated", err)
+	}
+	if strings.Join(f.calls, " ") != "show setmeta" {
+		t.Fatalf("calls = %v, want no re-read", f.calls)
 	}
 }

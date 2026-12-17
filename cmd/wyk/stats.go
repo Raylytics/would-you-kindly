@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/raylytics/would-you-kindly/internal/beads"
@@ -129,15 +128,9 @@ func statsSubs(dir, repoName string, allFlag bool) ([]statsSub, int) {
 func fetchAllIssues(subs []statsSub) ([]beads.Issue, []subError) {
 	issues := make([][]beads.Issue, len(subs))
 	errs := make([]error, len(subs))
-	var wg sync.WaitGroup
-	for i, s := range subs {
-		wg.Add(1)
-		go func(i int, s statsSub) {
-			defer wg.Done()
-			issues[i], errs[i] = s.client.ListAll(context.Background())
-		}(i, s)
-	}
-	wg.Wait()
+	boundedEach(len(subs), func(i int) {
+		issues[i], errs[i] = retryRead(context.Background(), subs[i].client.ListAll)
+	})
 	return splitStatsResults(subs, issues, errs)
 }
 

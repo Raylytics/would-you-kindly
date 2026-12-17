@@ -355,27 +355,115 @@ func equalStrings(a, b []string) bool {
 	return true
 }
 
-func TestBDTimeoutFromEnv(t *testing.T) {
+func TestEffectiveTimeout(t *testing.T) {
 	cases := []struct {
-		name string
-		set  string
-		want time.Duration
+		name   string
+		set    string
+		config time.Duration
+		want   time.Duration
 	}{
-		{"unset uses default", "", defaultBDTimeout},
-		{"go duration", "20s", 20 * time.Second},
-		{"bare seconds", "30", 30 * time.Second},
-		{"compound duration", "1m500ms", time.Minute + 500*time.Millisecond},
-		{"garbage falls back", "soon", defaultBDTimeout},
-		{"zero falls back", "0", defaultBDTimeout},
-		{"negative falls back", "-5", defaultBDTimeout},
+		{"unset uses default", "", 0, defaultBDTimeout},
+		{"go duration", "20s", 0, 20 * time.Second},
+		{"bare seconds", "30", 0, 30 * time.Second},
+		{"compound duration", "1m500ms", 0, time.Minute + 500*time.Millisecond},
+		{"garbage falls back", "soon", 0, defaultBDTimeout},
+		{"zero falls back", "0", 0, defaultBDTimeout},
+		{"negative falls back", "-5", 0, defaultBDTimeout},
+		// bd.timeout_seconds sits between the env and the built-in default.
+		{"config used when env unset", "", 45 * time.Second, 45 * time.Second},
+		{"env beats config", "20s", 45 * time.Second, 20 * time.Second},
+		{"garbage env falls back to config", "soon", 45 * time.Second, 45 * time.Second},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Setenv("WYK_BD_TIMEOUT", c.set)
-			if got := BDTimeoutFromEnv(); got != c.want {
-				t.Errorf("BDTimeoutFromEnv() with %q = %v, want %v", c.set, got, c.want)
+			SetConfiguredTimeout(c.config)
+			t.Cleanup(func() { SetConfiguredTimeout(0) })
+			if got := EffectiveTimeout(); got != c.want {
+				t.Errorf("EffectiveTimeout() with env %q, config %v = %v, want %v", c.set, c.config, got, c.want)
+			}
+			if got := NewClient().Timeout; got != c.want {
+				t.Errorf("NewClient().Timeout = %v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+// TestDefaultBDTimeoutHasHeadroom pins would-you-kindly-5zbx: routine bd
+// reads were measured at 6.9-7.6s on a loaded machine, so the old 10s
+// default reported landed writes as failures. Keep the default well
+// clear of that.
+func TestDefaultBDTimeoutHasHeadroom(t *testing.T) {
+	if defaultBDTimeout < 30*time.Second {
+		t.Fatalf("defaultBDTimeout = %v, want >= 30s", defaultBDTimeout)
+	}
+}
+
+func TestFanoutConcurrency(t *testing.T) {
+	cases := []struct {
+		set  string
+		want int
+	}{
+		{"", 5},
+		{"6", 6},
+		{"1", 1},
+		{"0", 5},
+		{"-2", 5},
+		{"lots", 5},
+	}
+	for _, c := range cases {
+		t.Setenv("WYK_FETCH_CONCURRENCY", c.set)
+		if got := FanoutConcurrency(5); got != c.want {
+			t.Errorf("FanoutConcurrency(5) with %q = %d, want %d", c.set, got, c.want)
+		}
+	}
+}
+
+// TestCreate_DescriptionRidesOnStdin pins that a description is filed in
+// the same bd call as the issue (so a timeout cannot split them), piped on
+// stdin rather than argv.
+func TestCreate_DescriptionRidesOnStdin(t *testing.T) {
+	r := &fakeRunner{stdout: []byte("wyk-1\n")}
+	c := newTestClient(r)
+	id, err := c.Create(context.Background(), CreateOptions{Title: "T", Labels: []string{"human", "src:agent"}, Description: "## Runbook\n1. do it"})
+	if err != nil || id != "wyk-1" {
+		t.Fatalf("Create = %q, %v", id, err)
+	}
+	if len(r.calls) != 1 {
+		t.Fatalf("calls = %d, want one bd write", len(r.calls))
+	}
+	got := r.calls[0]
+	want := []string{"create", "T", "--silent", "--dolt-auto-commit=on", "--labels=human,src:agent", "--stdin"}
+	if !equalStrings(got.args, want) {
+		t.Errorf("args = %q, want %q", got.args, want)
+	}
+	if got.stdin != "## Runbook\n1. do it" {
+		t.Errorf("stdin = %q", got.stdin)
+	}
+}
+
+func TestCreate_NoDescriptionNoStdin(t *testing.T) {
+	r := &fakeRunner{stdout: []byte("wyk-1\n")}
+	if _, err := newTestClient(r).Create(context.Background(), CreateOptions{Title: "T"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range r.calls[0].args {
+		if a == "--stdin" {
+			t.Fatalf("args = %q: --stdin without a description would make bd wait on an empty stdin", r.calls[0].args)
+		}
+	}
+}
+
+func TestListCreatedSince_Args(t *testing.T) {
+	r := &fakeRunner{stdout: []byte(`[{"id":"wyk-1","title":"T"}]`)}
+	since := time.Date(2026, 12, 17, 12, 0, 5, 0, time.FixedZone("EST", -5*3600))
+	got, err := newTestClient(r).ListCreatedSince(context.Background(), since, []string{"src:agent", "", "session:s"})
+	if err != nil || len(got) != 1 || got[0].ID != "wyk-1" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	want := []string{"list", "--label", "src:agent", "--label", "session:s", "--created-after", "2026-12-17T17:00:05Z", "--limit=0", "--json"}
+	if !equalStrings(r.calls[0].args, want) {
+		t.Errorf("args = %q, want %q", r.calls[0].args, want)
 	}
 }
 

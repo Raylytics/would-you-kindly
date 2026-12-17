@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/raylytics/would-you-kindly/internal/wykconfig"
@@ -158,5 +159,45 @@ func TestRunConfig_HandoffHookKeys(t *testing.T) {
 	cfg, _ = wykconfig.Load(path)
 	if cfg.Hooks.Handoff != nil {
 		t.Fatalf("hook block survived clearing the command: %+v", cfg.Hooks.Handoff)
+	}
+}
+
+// bd.timeout_seconds persists a whole number of seconds, rejects anything
+// else with the usage exit code, and leaves the file without a bd block
+// when it was never set (would-you-kindly-5zbx).
+func TestRunConfig_BDTimeoutKey(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	withSilencedStderr(t)
+	path, _ := wykconfig.DefaultPath()
+
+	if code := runConfig([]string{"set", "bd.timeout_seconds", "45"}); code != 0 {
+		t.Fatalf("set exit %d, want 0", code)
+	}
+	cfg, err := wykconfig.Load(path)
+	if err != nil || cfg.BD.TimeoutSeconds != 45 {
+		t.Fatalf("persisted bd = %+v, err %v", cfg.BD, err)
+	}
+	for _, bad := range [][]string{
+		{"set", "bd.timeout_seconds", "soon"},
+		{"set", "bd.timeout_seconds", "-1"},
+		{"set", "bd.timeout_seconds", "1.5"},
+	} {
+		if code := runConfig(bad); code != 64 {
+			t.Errorf("%v: exit %d, want 64", bad, code)
+		}
+	}
+	if cfg, _ = wykconfig.Load(path); cfg.BD.TimeoutSeconds != 45 {
+		t.Fatalf("rejected values leaked into the file: %+v", cfg.BD)
+	}
+	// 0 means "built-in default" and drops the block from the file.
+	if code := runConfig([]string{"set", "bd.timeout_seconds", "0"}); code != 0 {
+		t.Fatalf("reset exit %d, want 0", code)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"bd"`) {
+		t.Errorf("an unset bd block should not be written: %s", raw)
 	}
 }

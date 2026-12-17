@@ -93,11 +93,30 @@ type Config struct {
 	// overrides it per run. Stored as the user's string and parsed at
 	// use so the file stays hand-editable; the CLI validates on set.
 	ClaimTTL string `json:"claim_ttl,omitempty"`
+	// BD holds settings for how wyk calls the bd CLI. omitzero for the
+	// same reason as Hooks: an unset block serialises as it did before
+	// the key existed.
+	BD BDConfig `json:"bd,omitzero"`
 	// Hooks holds the external commands wyk runs on label transitions.
 	// omitzero (not omitempty): encoding/json only elides a struct with
 	// omitzero, and a config without hooks should serialise exactly as
 	// it did before the key existed.
 	Hooks HooksConfig `json:"hooks,omitzero"`
+}
+
+// BDConfig groups the bd-call settings.
+type BDConfig struct {
+	// TimeoutSeconds bounds one bd invocation; 0 means the built-in
+	// default (internal/beads). $WYK_BD_TIMEOUT overrides it per run.
+	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
+}
+
+// ValidateBDTimeout rejects a negative timeout. Zero is "default".
+func ValidateBDTimeout(secs int) error {
+	if secs < 0 {
+		return fmt.Errorf("%w %d for bd.timeout_seconds (must be >= 0)", ErrInvalidValue, secs)
+	}
+	return nil
 }
 
 // HooksConfig groups the hook settings. Pointer-valued so Config stays

@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/raylytics/would-you-kindly/internal/beads"
 	"github.com/raylytics/would-you-kindly/pkg/handoff"
@@ -63,11 +65,15 @@ func debugLogPath() string {
 func createUsage(w *os.File) {
 	fmt.Fprintln(w, "usage: wyk create <bd create args...>")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Thin wrapper over `bd create`: forwards every argument verbatim, then")
-	fmt.Fprintln(w, "stamps the new issue with its provenance — `src:agent` when a Claude")
+	fmt.Fprintln(w, "Thin wrapper over `bd create`: forwards every argument verbatim and adds")
+	fmt.Fprintln(w, "the new issue's provenance to the same write — `src:agent` when a Claude")
 	fmt.Fprintln(w, "session filed it (else `src:human`), so it matches `wyk inbox` — plus a")
 	fmt.Fprintln(w, "`session:<id>` label (from $"+sessionEnvVar+") for the TUI's Session")
 	fmt.Fprintln(w, "column. Use it instead of `bd create` so both are applied.")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "If bd times out, wyk re-reads before reporting: an issue that landed is")
+	fmt.Fprintln(w, "reported as created (exit 0, with a note on stderr), and one that did")
+	fmt.Fprintln(w, "not is reported as not filed, so a retry never makes a duplicate.")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Examples:")
 	fmt.Fprintln(w, `  wyk create --title "Fix the flaky test" --type=bug -a alice`)
@@ -93,6 +99,23 @@ func realBDCreateWithLabels(dir string, passthrough []string, labels []string) (
 type bdCreator interface {
 	RawRun(ctx context.Context, args []string) ([]byte, error)
 	AddLabel(ctx context.Context, id, label string) error
+	createdLister
+}
+
+// createdLister finds issues filed since a moment that carry given
+// labels: how a create whose bd call timed out learns whether it landed.
+type createdLister interface {
+	ListCreatedSince(ctx context.Context, since time.Time, labels []string) ([]beads.Issue, error)
+}
+
+// createClock is the time source for the re-read window; a var for tests.
+var createClock = time.Now
+
+// createWindowStart is where the re-read window opens for a create that
+// starts now: bd stamps created_at in whole seconds, so open the window a
+// little before the call began rather than risk missing the issue.
+func createWindowStart() time.Time {
+	return createClock().Add(-2 * time.Second).Truncate(time.Second)
 }
 
 func createWithLabels(ctx context.Context, c bdCreator, passthrough []string, labels []string) (string, error) {
@@ -104,6 +127,14 @@ func createWithLabels(ctx context.Context, c bdCreator, passthrough []string, la
 	// bd always runs with it ON whatever the user passed: a
 	// `--silent=false` would hand back the human summary wyk cannot
 	// read. The user's own flag decides only wyk's OUTPUT (runCreate).
+	stamp := nonEmpty(labels)
+	// A single create carries wyk's labels in the same bd write, so it
+	// lands whole or not at all: stamping them afterwards is what left
+	// issues without src:/session: when a call timed out after the create
+	// (would-you-kindly-5zbx). bd merges a repeated --labels with any the
+	// caller passed. Batch creates (-f, --graph) keep stamping afterwards:
+	// wyk does not rely on bd applying --labels to every issue in a batch.
+	batch := createsFromFile(passthrough) || hasFlag(passthrough, "--graph")
 	args := []string{"create"}
 	for _, a := range passthrough {
 		if isFlagNamed(a, "silent") {
@@ -121,10 +152,20 @@ func createWithLabels(ctx context.Context, c bdCreator, passthrough []string, la
 	if createsFromFile(passthrough) && !hasFlag(passthrough, "--json") {
 		args = append(args, "--json")
 	}
+	if !batch && len(stamp) > 0 {
+		args = append(args, "--labels="+strings.Join(stamp, ","))
+	}
 
+	since := createWindowStart()
 	out, err := c.RawRun(ctx, args)
 	if err != nil {
-		return "", err
+		if !errors.Is(err, beads.ErrTimedOut) {
+			return "", err
+		}
+		if batch {
+			return "", fmt.Errorf("%w; bd may have filed some or all of the issues anyway, and wyk cannot tell which for a batch create — check `bd list` before retrying", err)
+		}
+		return recoverTimedOutCreate(c, since, stamp, titleCandidates(passthrough), err)
 	}
 	ids := parseCreatedIDs(out)
 	if len(ids) == 0 {
@@ -133,11 +174,11 @@ func createWithLabels(ctx context.Context, c bdCreator, passthrough []string, la
 		return "", fmt.Errorf("bd create succeeded but wyk could not parse issue IDs from its output, so labels were NOT applied (check `bd list` before retrying): %q", truncOutput(out))
 	}
 	created := strings.Join(ids, ", ")
+	if !batch {
+		return created, nil
+	}
 	for _, id := range ids {
-		for _, l := range labels {
-			if l == "" {
-				continue
-			}
+		for _, l := range stamp {
 			if lerr := c.AddLabel(ctx, id, l); lerr != nil {
 				// The issues exist; only a label stamp failed. Surface which
 				// label but return the IDs so the caller can still report the
@@ -147,6 +188,97 @@ func createWithLabels(ctx context.Context, c bdCreator, passthrough []string, la
 		}
 	}
 	return created, nil
+}
+
+// errLandedAfterTimeout reports a write whose bd call timed out but which
+// a re-read shows landed in full. The caller treats it as success and
+// prints it as a note, so nobody retries a write that already happened.
+type errLandedAfterTimeout struct {
+	cause  error
+	detail string
+}
+
+func (e *errLandedAfterTimeout) Error() string {
+	return fmt.Sprintf("bd timed out, but a re-read shows %s (%v)", e.detail, e.cause)
+}
+
+func (e *errLandedAfterTimeout) Unwrap() error { return e.cause }
+
+// findLandedCreate re-reads after a timed-out create: the issues created
+// since `since` that carry every label in stamp, and among them those
+// whose title is one of titles. The read gets a fresh context; the
+// client bounds the call itself.
+func findLandedCreate(c createdLister, since time.Time, stamp, titles []string) (matched, found []beads.Issue, err error) {
+	found, err = c.ListCreatedSince(context.Background(), since, stamp)
+	if err != nil {
+		return nil, nil, err
+	}
+	want := map[string]bool{}
+	for _, t := range titles {
+		if t = strings.TrimSpace(t); t != "" {
+			want[t] = true
+		}
+	}
+	for _, i := range found {
+		if want[strings.TrimSpace(i.Title)] {
+			matched = append(matched, i)
+		}
+	}
+	return matched, found, nil
+}
+
+// recoverTimedOutCreate answers "did the create land?" after its bd call
+// timed out, instead of reporting a failure that may be false
+// (would-you-kindly-5zbx). bd is killed at the deadline, so what a re-read
+// sees is final: the issue, labels included, or nothing.
+func recoverTimedOutCreate(c createdLister, since time.Time, stamp, titles []string, cause error) (string, error) {
+	matched, found, err := findLandedCreate(c, since, stamp, titles)
+	if err != nil {
+		return "", fmt.Errorf("%w; re-reading to see whether bd filed the issue anyway also failed (%v), so it may exist — check `bd list` before retrying", cause, err)
+	}
+	if len(matched) > 0 {
+		ids := issueIDs(matched)
+		return strings.Join(ids, ", "), &errLandedAfterTimeout{cause: cause, detail: "the issue was created with its labels"}
+	}
+	window := since.UTC().Format(time.RFC3339)
+	if len(found) == 0 {
+		return "", fmt.Errorf("%w; a re-read found no issue created since %s with labels %s, so bd did not file it and a retry is safe", cause, window, strings.Join(stamp, ","))
+	}
+	return "", fmt.Errorf("%w; a re-read found %s created since %s with these labels but none with the title given — check before retrying", cause, strings.Join(issueIDs(found), ", "), window)
+}
+
+func issueIDs(is []beads.Issue) []string {
+	ids := make([]string, len(is))
+	for k, i := range is {
+		ids[k] = i.ID
+	}
+	return ids
+}
+
+// titleCandidates is every value in a `bd create` argv that could be the
+// title: each argument as written, plus the value of a --title=X
+// spelling. Matching a re-read issue's title against the whole set
+// avoids having to parse which arguments are flag values.
+func titleCandidates(args []string) []string {
+	out := make([]string, 0, len(args))
+	for _, a := range args {
+		out = append(out, a)
+		bare := strings.TrimLeft(a, "-")
+		if v, ok := strings.CutPrefix(bare, "title="); ok && strings.HasPrefix(a, "-") {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func nonEmpty(ss []string) []string {
+	out := make([]string, 0, len(ss))
+	for _, s := range ss {
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // truncOutput bounds raw bd output quoted into an error message.
@@ -300,6 +432,13 @@ func runCreate(args []string) int {
 	maybeAutoRegister("wyk create", "", os.Stderr)
 
 	id, err := runBDCreateWithLabels("", args, labels)
+	var landed *errLandedAfterTimeout
+	if errors.As(err, &landed) {
+		// The issue exists, labels and all: report the slow call, then
+		// carry on exactly as for a clean create.
+		fmt.Fprintln(os.Stderr, "wyk create:", err)
+		err = nil
+	}
 	if id == "" {
 		// No ID came back: either bd failed (nothing filed) or bd succeeded
 		// with output wyk couldn't parse — err says which.

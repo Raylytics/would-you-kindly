@@ -100,7 +100,7 @@ func collectDashboard(reg *registry.Registry, cutoff time.Time, maxPriority int)
 		row := dashboardRow{Name: r.Name, Path: r.Path}
 		c := beads.NewClient()
 		c.Dir = r.Path
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), beads.EffectiveTimeout())
 		issues, err := c.ListAll(ctx)
 		cancel()
 		if err != nil {

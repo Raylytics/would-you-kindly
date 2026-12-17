@@ -40,13 +40,11 @@ const (
 
 // doctorPerRepoTimeout bounds the bd-query check inside a single
 // repo so a locked / syncing / slow-filesystem workspace can't
-// hang the whole doctor run. Matched to beads.NewClient()'s
-// default Timeout in internal/beads/client.go — the TUI's
-// fetchCmd uses context.Background() and inherits THAT default,
-// so a repo doctor passes but the TUI fails on would be a
-// confusing false signal. Bump both constants together if the
-// user's bd commonly takes longer.
-const doctorPerRepoTimeout = 10 * time.Second
+// hang the whole doctor run. It IS the bd client's per-call timeout
+// (beads.EffectiveTimeout: $WYK_BD_TIMEOUT, then bd.timeout_seconds,
+// then the built-in default), so a repo doctor passes is one the TUI
+// and the CLI can also reach — a doctor warning predicts their failure.
+func doctorPerRepoTimeout() time.Duration { return beads.EffectiveTimeout() }
 
 func (s checkStatus) String() string {
 	switch s {
@@ -1288,7 +1286,7 @@ func checkRepo(r registry.Repo) []check {
 		// like "signal: killed" — which does NOT wrap
 		// context.DeadlineExceeded. The context itself does, so check
 		// the ctx state BEFORE calling cancel().
-		ctx, cancel := context.WithTimeout(context.Background(), doctorPerRepoTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), doctorPerRepoTimeout())
 		c := beads.NewClient()
 		c.Dir = r.Path
 		issues, qerr := c.Query(ctx, `status!=closed`)
@@ -1304,7 +1302,7 @@ func checkRepo(r registry.Repo) []check {
 			out = append(out, check{
 				name:   prefix + ": bd query responds",
 				status: statusWarn,
-				detail: fmt.Sprintf("bd didn't respond within %s — workspace may be locked, syncing, or on a slow filesystem", doctorPerRepoTimeout),
+				detail: fmt.Sprintf("bd didn't respond within %s — workspace may be locked, syncing, or on a slow filesystem; if bd is only slow, raise `wyk config set bd.timeout_seconds <n>`", doctorPerRepoTimeout()),
 			})
 		case errors.Is(qerr, beads.ErrBDNotFound):
 			// already caught by checkBDOnPath; don't double-up
@@ -1331,7 +1329,7 @@ func checkRepo(r registry.Repo) []check {
 		// captures stdout only by design — bd prints the remote list there;
 		// if a build emits it elsewhere we under-detect (WARN, the safe
 		// direction), never a false PASS (roborev #1844).
-		dctx, dcancel := context.WithTimeout(context.Background(), doctorPerRepoTimeout)
+		dctx, dcancel := context.WithTimeout(context.Background(), doctorPerRepoTimeout())
 		rout, rerr := exec.CommandContext(dctx, "bd", "-C", r.Path, "dolt", "remote", "list").Output()
 		dcancel()
 		if c, ok := doltRemoteCheck(prefix, rout, rerr); ok {
@@ -1489,7 +1487,7 @@ func checkRepo(r registry.Repo) []check {
 var doctorListInProgress = func(r registry.Repo) ([]beads.Issue, error) {
 	c := beads.NewClient()
 	c.Dir = r.Path
-	ctx, cancel := context.WithTimeout(context.Background(), doctorPerRepoTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), doctorPerRepoTimeout())
 	defer cancel()
 	return c.ListInProgress(ctx)
 }

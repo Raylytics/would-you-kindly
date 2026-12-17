@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -272,24 +271,15 @@ const markBlockedByHumanConcurrency = 8
 // are the expensive cold-start `bd list` calls we actually need to
 // rate-limit.
 //
-// Overridable via WYK_FETCH_CONCURRENCY (clamped to >=1) so a user with
-// many repos / a slow filesystem can tune the fan-out without a
-// recompile (would-you-kindly-qhdf). A var, not a const, so the env is
-// read once at package load and every call site below picks it up.
+// Overridable via WYK_FETCH_CONCURRENCY (whole number >= 1) so a user
+// with many repos / a slow filesystem can tune the fan-out without a
+// recompile (would-you-kindly-qhdf). beads.FanoutConcurrency is the one
+// parser: the CLI's multi-repo commands read the same knob. A var, not a
+// const, so the env is read once at package load and every call site
+// below picks it up.
 const defaultFetchConcurrency = 4
 
-var fetchConcurrency = fetchConcurrencyFromEnv()
-
-func fetchConcurrencyFromEnv() int {
-	raw := strings.TrimSpace(os.Getenv("WYK_FETCH_CONCURRENCY"))
-	if raw == "" {
-		return defaultFetchConcurrency
-	}
-	if n, err := strconv.Atoi(raw); err == nil && n >= 1 {
-		return n
-	}
-	return defaultFetchConcurrency
-}
+var fetchConcurrency = beads.FanoutConcurrency(defaultFetchConcurrency)
 
 // fetchRetryBaseBackoff is the floor delay before a transient-timeout
 // retry. fetchRetryBackoff staggers per-index on top of it so a wave

@@ -223,6 +223,36 @@ bd calls.
 
 Exit 0 on PASS or WARN-only, exit 1 if any FAIL.
 
+### When bd is slow
+
+wyk gives each bd call 30 seconds. A busy machine can take most of that
+for one write: routine reads have measured 7 seconds under load. To
+change the limit, run `wyk config set bd.timeout_seconds <n>`, or set
+`WYK_BD_TIMEOUT=60s` for a single run. `wyk doctor` uses the same
+limit, so a repo it reports as not responding will also fail in the TUI.
+
+A timeout doesn't mean the write failed. bd may have committed the
+write before wyk stopped waiting. So after a timed-out `wyk create`,
+`wyk handoff -create` or `wyk claim`, wyk reads the issue again and
+reports what is actually there:
+
+- If the write landed, the command succeeds (exit 0) and prints a note on
+  stderr. `-json` output from `wyk claim` and `wyk next -claim` also has
+  `"bd_timed_out": true`.
+- If it did not land, the error says so and that a retry is safe.
+- If wyk cannot tell (the re-read also failed, or a batch `create -f`
+  timed out), the error says to check `bd list` before retrying.
+
+`wyk create` and `wyk handoff -create` each file the issue in one bd
+write. The labels, plus the `human` label and the runbook for a
+handoff, are part of that write, so a timeout cannot leave an issue
+that has only some of them.
+
+The multi-repo commands (`inbox`, `next`, `stats`, `claim -renew`) query
+8 repos at a time. The TUI's background refresh queries 4.
+`WYK_FETCH_CONCURRENCY` sets the number for both. A read that times out
+is retried once.
+
 
 ## Releasing
 
