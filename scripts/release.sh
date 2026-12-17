@@ -27,6 +27,24 @@ TAG="v$VERSION"
 
 die() { echo "release.sh: $*" >&2; exit 1; }
 
+# ci_stranded_macos_jobs RUN_ID prints the names of the run's macOS jobs that
+# never got a runner (cancelled or failed with zero steps run), joined with
+# ", ", but only when they are the whole failure: every other failed job is
+# one of the `build` / `test` gates that fail because a leg did. Prints
+# nothing otherwise, including when a real job failed alongside them.
+# GitHub's macOS runner queue strands a job this way after about 15 minutes;
+# the macOS legs run only on push to main (would-you-kindly-zann), so it is
+# exactly the failure that blocks a release, and rerunning the failed jobs is
+# the fix (would-you-kindly-qtln).
+ci_stranded_macos_jobs() {
+  gh run view "$1" --json jobs --jq '
+    [.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")] as $bad
+    | [$bad[] | select((.name | test("macos")) and ((.steps // []) | length) == 0)] as $stranded
+    | [$bad[] | select(.name == "build" or .name == "test")] as $gates
+    | if ($stranded | length) > 0 and ($bad | length) == ($stranded | length) + ($gates | length)
+      then $stranded | map(.name) | join(", ") else empty end' 2>/dev/null || true
+}
+
 # ---- 1. preconditions -------------------------------------------------------
 [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || die "not on main"
 [ -z "$(git status --porcelain)" ] || die "working tree not clean"
@@ -40,8 +58,20 @@ command -v gh >/dev/null || die "gh is not on PATH"
 gh auth status >/dev/null 2>&1 || die "gh is not authenticated"
 command -v git-cliff >/dev/null || die "git-cliff is not on PATH"
 if [ -f .github/workflows/ci.yml ]; then
-  conclusion="$(gh run list --branch main --workflow ci.yml --limit 1 --json conclusion --jq '.[0].conclusion' 2>/dev/null || echo unknown)"
-  [ "$conclusion" = success ] || die "last ci run on main is '$conclusion', not success"
+  ci_run="$(gh run list --branch main --workflow ci.yml --limit 1 --json databaseId,status,conclusion \
+    --jq '.[0] | "\(.databaseId) \(.status) \(.conclusion)"' 2>/dev/null || true)"
+  read -r ci_id ci_status conclusion <<<"$ci_run" || true
+  case "${ci_status:-}" in
+    completed) ;;
+    queued|in_progress|waiting|pending|requested)
+      die "the last ci run on main ($ci_id) is still $ci_status; wait for it (gh run watch $ci_id) and run this again" ;;
+    *) die "could not read the last ci run on main (gh run list --branch main --workflow ci.yml)" ;;
+  esac
+  if [ "$conclusion" != success ]; then
+    stranded="$(ci_stranded_macos_jobs "$ci_id")"
+    [ -z "$stranded" ] || die "the last ci run on main ($ci_id) failed only because $stranded never got a runner (GitHub's macOS queue cancelled it before it ran a step), not because of the code. Rerun it with \`gh run rerun $ci_id --failed\`, wait for it to pass (gh run watch $ci_id), and run this again."
+    die "last ci run on main ($ci_id) is '$conclusion', not success"
+  fi
 fi
 if [ -f CHANGELOG.md ] && grep -q "^## \[$VERSION\]" CHANGELOG.md; then die "CHANGELOG.md already has an entry for $VERSION"; fi
 

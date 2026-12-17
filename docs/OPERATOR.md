@@ -268,6 +268,13 @@ then goreleaser builds the archives, creates the GitHub release with the
 `CHANGELOG.md` section as its notes, and commits the updated cask to
 `raylytics/homebrew-wyk`.
 
+The macOS legs of `ci` run only on pushes to `main`, and GitHub's macOS
+runner queue sometimes cancels one after about 15 minutes before it runs
+a step. That fails the run and blocks the release with nothing wrong in
+the code. The script recognises this case, names the stranded job, and
+prints the fix: `gh run rerun <id> --failed`, then run the release
+again once it passes. A run that is still going is reported as such.
+
 ### Recovering a half-release
 
 If the GitHub release exists but `brew upgrade --cask wyk` still offers
