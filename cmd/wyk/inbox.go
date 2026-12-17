@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"sort"
-	"sync"
 
 	"github.com/raylytics/would-you-kindly/internal/beads"
 	"github.com/raylytics/would-you-kindly/internal/sanitize"
@@ -265,15 +264,11 @@ type inboxResult struct {
 func fetchInbox(subs []inboxSub, query string) ([]beads.Issue, []subError) {
 	issues := make([][]beads.Issue, len(subs))
 	errs := make([]error, len(subs))
-	var wg sync.WaitGroup
-	for i, s := range subs {
-		wg.Add(1)
-		go func(i int, s inboxSub) {
-			defer wg.Done()
-			issues[i], errs[i] = s.client.Query(context.Background(), query)
-		}(i, s)
-	}
-	wg.Wait()
+	boundedEach(len(subs), func(i int) {
+		issues[i], errs[i] = retryRead(context.Background(), func(ctx context.Context) ([]beads.Issue, error) {
+			return subs[i].client.Query(ctx, query)
+		})
+	})
 	return splitInboxResults(subs, issues, errs)
 }
 

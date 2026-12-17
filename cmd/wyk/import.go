@@ -200,7 +200,7 @@ func runImportPlan(reg *registry.Registry, dump exportDump, dryRun bool, mk func
 		}
 
 		c := mk(match.Path)
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), beads.EffectiveTimeout())
 		local, err := c.ListAll(ctx)
 		cancel()
 		if err != nil {
@@ -271,8 +271,10 @@ func runImportPlan(reg *registry.Registry, dump exportDump, dryRun bool, mk func
 // import itself.
 func applyImportUpdate(c importClient, existing, in beads.Issue, dryRun bool) (bool, error) {
 	changed := false
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	// No shared deadline: this makes up to one bd write per changed
+	// field, and one budget across all of them reported a slow-but-landed
+	// write as failed (would-you-kindly-5zbx). The client bounds each call.
+	ctx := context.Background()
 
 	if existing.Priority != in.Priority {
 		if !dryRun {
@@ -340,7 +342,7 @@ func applyImportCreate(c importClient, in beads.Issue, dryRun bool) (string, err
 	if dryRun {
 		return "would-create:" + in.ID, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), beads.EffectiveTimeout())
 	defer cancel()
 	opts := beads.CreateOptions{
 		Title:     in.Title,

@@ -135,7 +135,7 @@ func collectActivity(reg *registry.Registry, cutoff time.Time, maxPriority int, 
 	var repoErrs []repoError
 	for _, r := range reg.Repos {
 		c := mk(r.Path)
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), beads.EffectiveTimeout())
 		issues, err := c.ListAll(ctx)
 		cancel()
 		if err != nil {

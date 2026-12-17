@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/raylytics/would-you-kindly/internal/beads"
@@ -204,6 +203,9 @@ type claimOutcome struct {
 	// Identity source ("-identity", "$WYK_AGENT_IDENTITY", "git user.name"…)
 	// so a surprising owner can be traced to where it came from.
 	IdentitySource string `json:"identity_source,omitempty"`
+	// BDTimedOut is set when the write's bd call timed out but a re-read
+	// showed it landed, so the outcome is real (would-you-kindly-5zbx).
+	BDTimedOut bool `json:"bd_timed_out,omitempty"`
 }
 
 // errHeldByOther is returned by claimIssue when a live lease belongs to
@@ -273,7 +275,10 @@ func claimIssue(ctx context.Context, c claimClient, id string, o claimOpts) (cla
 		// way the assignee is still me, so re-stamping IS the resume; going
 		// through the takeover path would note "taken over by me from me".
 		if err := c.SetMetadata(ctx, id, stamp); err != nil {
-			return out, err
+			if err = confirmLanded(ctx, c, id, err, func(cur beads.Issue) bool { return stampLanded(cur, stamp, "") }); err != nil {
+				return out, err
+			}
+			out.BDTimedOut = true
 		}
 		out.Action = actionRenewed
 		return out, nil
@@ -286,7 +291,10 @@ func claimIssue(ctx context.Context, c claimClient, id string, o claimOpts) (cla
 		// so force the assignee; the note keeps the previous holder on the
 		// record since the metadata is about to be overwritten.
 		if err := c.Reassign(ctx, id, o.me, stamp); err != nil {
-			return out, err
+			if err = confirmLanded(ctx, c, id, err, func(cur beads.Issue) bool { return stampLanded(cur, stamp, o.me) }); err != nil {
+				return out, err
+			}
+			out.BDTimedOut = true
 		}
 		out.Action = actionTookOver
 		out.Previous = l.Owner
@@ -347,17 +355,29 @@ func claimUnleased(ctx context.Context, c claimClient, i beads.Issue, o claimOpt
 	if err := c.Claim(ctx, id, o.me, stamp); err != nil {
 		cur, rerr := c.Show(ctx, id)
 		if rerr != nil {
+			if errors.Is(err, beads.ErrTimedOut) {
+				return out, fmt.Errorf("%w; re-reading %s to check whether the claim landed also failed (%v) — check `bd show %s` before retrying", err, id, rerr, id)
+			}
 			return out, err
 		}
-		repairCleared(ctx, c, cur, prevAssignee, o.me)
-		if l := lease.Of(cur, o.now, o.ttl); l.State == lease.Live && l.Owner != o.me {
-			return out, &errHeldByOther{id: id, l: l, now: o.now}
+		// A timed-out claim may well have landed: bd was only slow. Our
+		// exact stamp on the issue proves it (would-you-kindly-5zbx).
+		landed := errors.Is(err, beads.ErrTimedOut) && stampLanded(cur, stamp, o.me)
+		if !landed {
+			repairCleared(ctx, c, cur, prevAssignee, o.me)
+			if l := lease.Of(cur, o.now, o.ttl); l.State == lease.Live && l.Owner != o.me {
+				return out, &errHeldByOther{id: id, l: l, now: o.now}
+			}
+			if beads.IsAlreadyClaimed(err) {
+				return out, fmt.Errorf("%s: bd refused the claim (assigned to %s, status %s, not checked out); retry: %w",
+					id, orUnrecorded(cur.Assignee), cur.Status, err)
+			}
+			if errors.Is(err, beads.ErrTimedOut) {
+				return out, fmt.Errorf("%w; a re-read shows the claim did not land, so a retry is safe", err)
+			}
+			return out, err
 		}
-		if beads.IsAlreadyClaimed(err) {
-			return out, fmt.Errorf("%s: bd refused the claim (assigned to %s, status %s, not checked out); retry: %w",
-				id, orUnrecorded(cur.Assignee), cur.Status, err)
-		}
-		return out, err
+		out.BDTimedOut = true
 	}
 	if prevAssignee != "" {
 		out.Previous = prevAssignee
@@ -488,9 +508,48 @@ func releaseIssue(ctx context.Context, c claimClient, id string, o claimOpts) (c
 		return out, &errHeldByOther{id: id, l: l, now: o.now}
 	}
 	if err := c.Release(ctx, id, o.me, lease.Keys()); err != nil {
-		return out, err
+		if err = confirmLanded(ctx, c, id, err, releaseLanded); err != nil {
+			return out, err
+		}
+		out.BDTimedOut = true
 	}
 	return out, nil
+}
+
+// confirmLanded decides a lease write whose bd call failed. Only a
+// timeout is ambiguous — bd may have committed before wyk stopped waiting
+// — so for a timeout it re-reads id and returns nil when landed(cur) says
+// the write is there. Every other error, a failed re-read, and a write
+// that did not land come back as an error that says which it was.
+// (would-you-kindly-5zbx)
+func confirmLanded(ctx context.Context, c claimClient, id string, err error, landed func(beads.Issue) bool) error {
+	if !errors.Is(err, beads.ErrTimedOut) {
+		return err
+	}
+	cur, rerr := c.Show(ctx, id)
+	if rerr != nil {
+		return fmt.Errorf("%w; re-reading %s to check whether the write landed also failed (%v) — check `bd show %s` before retrying", err, id, rerr, id)
+	}
+	if landed(cur) {
+		return nil
+	}
+	return fmt.Errorf("%w; a re-read shows the write did not land, so a retry is safe", err)
+}
+
+// stampLanded reports whether cur carries exactly the lease stamp we
+// wrote — owner AND expiry, so an older stamp of ours does not count —
+// and, when assignee is non-empty, is assigned to them.
+func stampLanded(cur beads.Issue, stamp beads.Metadata, assignee string) bool {
+	if cur.Metadata[lease.KeyOwner] != stamp[lease.KeyOwner] || cur.Metadata[lease.KeyUntil] != stamp[lease.KeyUntil] {
+		return false
+	}
+	return assignee == "" || cur.Assignee == assignee
+}
+
+// releaseLanded reports whether a release is on the issue: no lease
+// owner, no assignee, back to open.
+func releaseLanded(cur beads.Issue) bool {
+	return cur.Metadata[lease.KeyOwner] == "" && cur.Assignee == "" && cur.Status == "open"
 }
 
 // needsRenewal decides whether renewHeld re-stamps a lease. It must be
@@ -523,34 +582,31 @@ func renewHeld(ctx context.Context, subs []inboxSub, me string, ttl, renewBelow 
 		err error
 	}
 	results := make([]res, len(subs))
-	var wg sync.WaitGroup
-	for i, s := range subs {
-		wg.Add(1)
-		go func(i int, s inboxSub) {
-			defer wg.Done()
-			held, err := s.client.ListInProgressBy(ctx, me)
-			if err != nil {
-				results[i].err = err
-				return
+	boundedEach(len(subs), func(i int) {
+		s := subs[i]
+		held, err := retryRead(ctx, func(ctx context.Context) ([]beads.Issue, error) {
+			return s.client.ListInProgressBy(ctx, me)
+		})
+		if err != nil {
+			results[i].err = err
+			return
+		}
+		for _, is := range held {
+			l := lease.Of(is, now, ttl)
+			if !needsRenewal(l, me, now, renewBelow) {
+				continue
 			}
-			for _, is := range held {
-				l := lease.Of(is, now, ttl)
-				if !needsRenewal(l, me, now, renewBelow) {
-					continue
-				}
-				branch := l.Branch
-				if branch == "" {
-					branch = currentBranch(s.client.Dir)
-				}
-				if err := s.client.SetMetadata(ctx, is.ID, lease.Stamp(me, now.Add(ttl), branch)); err != nil {
-					results[i].err = errors.Join(results[i].err, fmt.Errorf("%s: %w", is.ID, err))
-					continue
-				}
-				results[i].ids = append(results[i].ids, is.ID)
+			branch := l.Branch
+			if branch == "" {
+				branch = currentBranch(s.client.Dir)
 			}
-		}(i, s)
-	}
-	wg.Wait()
+			if err := s.client.SetMetadata(ctx, is.ID, lease.Stamp(me, now.Add(ttl), branch)); err != nil {
+				results[i].err = errors.Join(results[i].err, fmt.Errorf("%s: %w", is.ID, err))
+				continue
+			}
+			results[i].ids = append(results[i].ids, is.ID)
+		}
+	})
 	for i, s := range subs {
 		renewed = append(renewed, results[i].ids...)
 		if results[i].err != nil {
@@ -722,6 +778,9 @@ func runClaim(args []string) int {
 			printClaimOutcome(out, *asJSON, *compact)
 		}
 		return 1
+	}
+	if out.BDTimedOut {
+		fmt.Fprintln(os.Stderr, "wyk claim: bd timed out on the write, but a re-read shows it landed")
 	}
 	printClaimOutcome(out, *asJSON, *compact)
 	return 0

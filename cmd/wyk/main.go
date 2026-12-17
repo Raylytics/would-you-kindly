@@ -140,6 +140,9 @@ func main() {
 	// second disk read, and both observe one consistent file state.
 	cfg := loadConfigBestEffort()
 	applyNoColor(cfg)
+	// bd.timeout_seconds: installed before dispatch so every client any
+	// command builds uses it ($WYK_BD_TIMEOUT still wins per run).
+	beads.SetConfiguredTimeout(time.Duration(cfg.BD.TimeoutSeconds) * time.Second)
 	// Set up debug logging BEFORE subcommand dispatch so WYK_DEBUG /
 	// WYK_LOG_FILE traces every command's bd calls, not just the TUI
 	// (would-you-kindly-w5bf.1). The subcommand/version paths os.Exit
@@ -1035,7 +1038,7 @@ func runHandoff(args []string) int {
 			if *due != "" {
 				fmt.Printf("would set due: %s\n", *due)
 			}
-			fmt.Println("would hand off the new issue to human (label=human added, description replaced)")
+			fmt.Println("would hand off the new issue to human in the same bd write (label=human added, runbook as the description)")
 			if ident != "" {
 				fmt.Printf("would route the new issue to identity %q (label=%s)\n", ident, identityLabel(ident))
 			}
@@ -1074,18 +1077,30 @@ func runHandoff(args []string) int {
 	// return above — a dry run performs no writes of any kind.
 	maybeAutoRegister("wyk handoff", *dir, os.Stderr)
 
-	// -create mode: file the issue first, then hand off the resulting ID.
+	// -create mode: one bd write files the issue already handed off
+	// (human label + runbook), so there is no half-handed-off state to
+	// clean up. A bare id goes through BounceToHuman, which is idempotent:
+	// re-running it after a failure is the repair.
 	var id string
 	createdViaFlag := false
 	if *createTitle != "" {
-		newID, err := client.Create(context.Background(), beads.CreateOptions{
-			Title:     *createTitle,
-			Labels:    createLabels,
-			Priority:  beads.CanonicalPriority(*priority),
-			IssueType: *issueType,
-			Due:       *due,
+		newID, err := createHandedOff(context.Background(), client, beads.CreateOptions{
+			Title:       *createTitle,
+			Labels:      createLabels,
+			Priority:    beads.CanonicalPriority(*priority),
+			IssueType:   *issueType,
+			Due:         *due,
+			Description: runbook,
 		})
+		var landed *errLandedAfterTimeout
+		if errors.As(err, &landed) {
+			fmt.Fprintln(os.Stderr, "wyk handoff:", err)
+			err = nil
+		}
 		if err != nil {
+			if newID != "" {
+				fmt.Fprintf(os.Stderr, "wyk handoff: created %s but did not finish handing it off\n", newID)
+			}
 			return handoffErrExit(err, "wyk handoff: create:")
 		}
 		id = newID
@@ -1093,23 +1108,12 @@ func runHandoff(args []string) int {
 		fmt.Printf("created %s — %q\n", id, *createTitle)
 	} else {
 		id = pos[0]
-	}
-
-	if err := handoff.BounceToHuman(context.Background(), client, id, runbook); err != nil {
-		// Non-transactional create+handoff: if Create succeeded but the
-		// label / description writes failed, we leave behind an orphan
-		// issue with src:agent and no human/runbook. Name it explicitly
-		// so the user can clean it up (we don't auto-delete — losing
-		// data on a transient bd hiccup would be worse than the orphan).
-		if createdViaFlag {
-			fmt.Fprintf(os.Stderr,
-				"wyk handoff: WARNING: created %s but the handoff (label/description) failed.\n"+
-					"  The issue exists with the src:agent label but no human label and no runbook.\n"+
-					"  Clean up with: bd close %s --reason=handoff-failed --dolt-auto-commit=on\n"+
-					"  Or retry with: wyk handoff %s < <runbook>\n",
-				id, id, id)
+		if err := handoff.BounceToHuman(context.Background(), client, id, runbook); err != nil {
+			if errors.Is(err, beads.ErrTimedOut) {
+				fmt.Fprintf(os.Stderr, "wyk handoff: bd timed out; the handoff may be partly applied (the human label without the runbook). Re-running `wyk handoff %s` is safe: it is idempotent.\n", id)
+			}
+			return handoffErrExit(err, "wyk handoff:")
 		}
-		return handoffErrExit(err, "wyk handoff:")
 	}
 	fmt.Printf("handed %s to human (%d-byte runbook)\n", id, len(runbook))
 

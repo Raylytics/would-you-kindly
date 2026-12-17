@@ -8,7 +8,6 @@ import (
 	"os"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/raylytics/would-you-kindly/internal/beads"
 	"github.com/raylytics/would-you-kindly/internal/registry"
@@ -169,7 +168,7 @@ func collectDepGraph(reg *registry.Registry, mk func(dir string) depGraphClient,
 	hadError := false
 	for _, r := range reg.Repos {
 		c := mk(r.Path)
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), beads.EffectiveTimeout())
 		issues, err := c.ListAll(ctx)
 		cancel()
 		if err != nil {
@@ -199,7 +198,7 @@ func collectDepGraph(reg *registry.Registry, mk func(dir string) depGraphClient,
 			if !nodeIncluded(iss.Status, iss.Priority, includeClosed, priorityCap) {
 				continue
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), beads.EffectiveTimeout())
 			deps, err := c.ListDeps(ctx, iss.ID)
 			cancel()
 			if err != nil {

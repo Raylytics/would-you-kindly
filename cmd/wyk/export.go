@@ -147,7 +147,7 @@ func collectExport(reg *registry.Registry, mk func(dir string) exportClient, inc
 		// Default to the open (actionable) set — what an agent
 		// scanning the backlog wants; -closed opts into the full
 		// open+closed history (`bd list --all`).
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), beads.EffectiveTimeout())
 		var issues []beads.Issue
 		var err error
 		if includeClosed {
@@ -164,7 +164,7 @@ func collectExport(reg *registry.Registry, mk func(dir string) exportClient, inc
 		}
 		// ready (separately so a `bd ready` failure doesn't
 		// swallow the issue list)
-		ctx, cancel = context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel = context.WithTimeout(context.Background(), beads.EffectiveTimeout())
 		ready, err := c.Ready(ctx)
 		cancel()
 		if err != nil {

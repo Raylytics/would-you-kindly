@@ -3,9 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/raylytics/would-you-kindly/internal/beads"
 )
 
 // withStubCreate swaps the bd-create seam for the duration of a test and
@@ -333,14 +337,28 @@ func TestCreatesFromFile(t *testing.T) {
 // fakeCreator records the bd args and label stamps createWithLabels issues.
 type fakeCreator struct {
 	out    string
+	rawErr error  // what the bd create call returns (e.g. a timeout)
 	failOn string // "id=label" stamp that AddLabel rejects
 	args   []string
 	stamps []string
+	// The re-read after a timeout: what ListCreatedSince returns, and the
+	// labels / window it was asked for.
+	created     []beads.Issue
+	listErr     error
+	listLabels  []string
+	listSince   time.Time
+	listedCalls int
 }
 
 func (f *fakeCreator) RawRun(_ context.Context, args []string) ([]byte, error) {
 	f.args = args
-	return []byte(f.out), nil
+	return []byte(f.out), f.rawErr
+}
+
+func (f *fakeCreator) ListCreatedSince(_ context.Context, since time.Time, labels []string) ([]beads.Issue, error) {
+	f.listedCalls++
+	f.listSince, f.listLabels = since, labels
+	return f.created, f.listErr
 }
 
 func (f *fakeCreator) AddLabel(_ context.Context, id, label string) error {
@@ -395,12 +413,20 @@ func TestCreateWithLabels(t *testing.T) {
 		wantStamps  []string
 	}{
 		{
-			name:        "single create",
+			// The labels ride in the create itself, so it lands whole or
+			// not at all (would-you-kindly-5zbx): no follow-up stamps.
+			name:        "single create carries its labels in the same write",
 			passthrough: []string{"Quick task"},
 			out:         "wyk-a\n",
-			wantArgs:    []string{"create", "Quick task", "--silent", "--dolt-auto-commit=on"},
+			wantArgs:    []string{"create", "Quick task", "--silent", "--dolt-auto-commit=on", "--labels=src:agent,session:s"},
 			wantCreated: "wyk-a",
-			wantStamps:  []string{"wyk-a=src:agent", "wyk-a=session:s"},
+		},
+		{
+			name:        "caller's own --labels is kept beside wyk's",
+			passthrough: []string{"--title", "T", "--labels", "infra"},
+			out:         "wyk-a\n",
+			wantArgs:    []string{"create", "--title", "T", "--labels", "infra", "--silent", "--dolt-auto-commit=on", "--labels=src:agent,session:s"},
+			wantCreated: "wyk-a",
 		},
 		{
 			name:        "-f adds --json and stamps each ID",
@@ -471,5 +497,121 @@ func TestDisplayLabels(t *testing.T) {
 				t.Errorf("displayLabels(%v) = %q, want %q", tc.labels, got, tc.want)
 			}
 		})
+	}
+}
+
+// errBDCreateTimeout is what a bd call that outlived its deadline returns.
+var errBDCreateTimeout = fmt.Errorf("bd create: timed out after 30.01s: %w", beads.ErrTimedOut)
+
+// pinCreateClock fixes the create re-read window for a test.
+func pinCreateClock(t *testing.T, at time.Time) {
+	t.Helper()
+	prev := createClock
+	createClock = func() time.Time { return at }
+	t.Cleanup(func() { createClock = prev })
+}
+
+// A create whose bd call timed out but which landed is reported as
+// created — the ID comes back with an errLandedAfterTimeout note, not a
+// failure a caller would retry into a duplicate (would-you-kindly-5zbx).
+func TestCreateWithLabels_TimeoutButLandedReturnsID(t *testing.T) {
+	at := time.Date(2026, 12, 17, 18, 0, 0, 500, time.UTC)
+	pinCreateClock(t, at)
+	f := &fakeCreator{rawErr: errBDCreateTimeout, created: []beads.Issue{
+		{ID: "wyk-other", Title: "Someone else's"},
+		{ID: "wyk-a", Title: "Fix the flaky test"},
+	}}
+	created, err := createWithLabels(context.Background(), f, []string{"--title=Fix the flaky test", "-p", "1"}, []string{"src:agent", "", "session:s"})
+	var landed *errLandedAfterTimeout
+	if created != "wyk-a" || !errors.As(err, &landed) {
+		t.Fatalf("got (%q, %v), want wyk-a and a landed-after-timeout note", created, err)
+	}
+	if !errors.Is(err, beads.ErrTimedOut) {
+		t.Errorf("the note should still unwrap to ErrTimedOut: %v", err)
+	}
+	if !reflect.DeepEqual(f.listLabels, []string{"src:agent", "session:s"}) {
+		t.Errorf("re-read labels = %q, want wyk's stamp labels", f.listLabels)
+	}
+	if want := at.Add(-2 * time.Second).Truncate(time.Second); !f.listSince.Equal(want) {
+		t.Errorf("re-read window opens %v, want %v (a little before the call)", f.listSince, want)
+	}
+	if len(f.stamps) != 0 {
+		t.Errorf("stamps = %q, want none: the labels were in the create", f.stamps)
+	}
+}
+
+func TestCreateWithLabels_TimeoutNotLandedSaysRetryIsSafe(t *testing.T) {
+	f := &fakeCreator{rawErr: errBDCreateTimeout}
+	created, err := createWithLabels(context.Background(), f, []string{"T"}, []string{"src:agent"})
+	if created != "" || err == nil || !strings.Contains(err.Error(), "retry is safe") {
+		t.Fatalf("got (%q, %v), want no ID and an error saying a retry is safe", created, err)
+	}
+}
+
+// Issues with wyk's labels in the window, but none with this title: the
+// re-read cannot tell, so it names them instead of guessing.
+func TestCreateWithLabels_TimeoutAmbiguousNamesCandidates(t *testing.T) {
+	f := &fakeCreator{rawErr: errBDCreateTimeout, created: []beads.Issue{{ID: "wyk-x", Title: "Other"}}}
+	created, err := createWithLabels(context.Background(), f, []string{"T"}, []string{"src:agent"})
+	if created != "" || err == nil || !strings.Contains(err.Error(), "wyk-x") || !strings.Contains(err.Error(), "check before retrying") {
+		t.Fatalf("got (%q, %v), want no ID and an error naming wyk-x", created, err)
+	}
+}
+
+func TestCreateWithLabels_TimeoutAndFailedReReadSaysItMayExist(t *testing.T) {
+	f := &fakeCreator{rawErr: errBDCreateTimeout, listErr: errors.New("also slow")}
+	_, err := createWithLabels(context.Background(), f, []string{"T"}, []string{"src:agent"})
+	if err == nil || !strings.Contains(err.Error(), "may exist") || !strings.Contains(err.Error(), "also slow") {
+		t.Fatalf("err = %v, want it to say the issue may exist and why the re-read failed", err)
+	}
+}
+
+// A batch create cannot be re-read by title, so a timeout says so plainly.
+func TestCreateWithLabels_BatchTimeoutSaysCheckBeforeRetrying(t *testing.T) {
+	f := &fakeCreator{rawErr: errBDCreateTimeout}
+	_, err := createWithLabels(context.Background(), f, []string{"-f", "x.md"}, []string{"src:agent"})
+	if err == nil || !strings.Contains(err.Error(), "check `bd list` before retrying") {
+		t.Fatalf("err = %v", err)
+	}
+	if f.listedCalls != 0 {
+		t.Errorf("a batch create should not attempt the title re-read")
+	}
+}
+
+// A non-timeout bd error is final: no re-read.
+func TestCreateWithLabels_OtherErrorsAreNotReRead(t *testing.T) {
+	f := &fakeCreator{rawErr: errors.New("bd create: invalid type")}
+	if _, err := createWithLabels(context.Background(), f, []string{"T"}, []string{"src:agent"}); err == nil || f.listedCalls != 0 {
+		t.Fatalf("err=%v listed=%d, want the error back and no re-read", err, f.listedCalls)
+	}
+}
+
+func TestTitleCandidates(t *testing.T) {
+	got := titleCandidates([]string{"Positional title", "--title=Eq form", "-title=Single dash", "--type", "bug"})
+	for _, want := range []string{"Positional title", "Eq form", "Single dash"} {
+		found := false
+		for _, g := range got {
+			if g == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("titleCandidates missing %q: %q", want, got)
+		}
+	}
+}
+
+// runCreate treats a landed-after-timeout create as a success: the
+// "created" line on stdout, exit 0, the note on stderr.
+func TestRunCreate_TimeoutButLandedExitsZero(t *testing.T) {
+	t.Setenv(sessionEnvVar, "")
+	withStubCreate(t, "wyk-a", &errLandedAfterTimeout{cause: errBDCreateTimeout, detail: "the issue was created with its labels"})
+	var code int
+	out := captureStdout(t, func() { code = runCreate([]string{"--title", "t"}) })
+	if code != 0 {
+		t.Fatalf("exit %d, want 0", code)
+	}
+	if !strings.Contains(out, "created wyk-a") || strings.Contains(out, "NOT fully stamped") {
+		t.Errorf("stdout = %q, want a clean created line", out)
 	}
 }

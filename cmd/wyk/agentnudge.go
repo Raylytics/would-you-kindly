@@ -67,7 +67,7 @@ var nudgeRenewLeases = func(sessionID string) {
 	if code != 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*beads.BDTimeoutFromEnv())
+	ctx, cancel := context.WithTimeout(context.Background(), 2*beads.EffectiveTimeout())
 	defer cancel()
 	// Only re-stamp leases past half their TTL: the hook fires every turn
 	// and each renewal is a Dolt commit.

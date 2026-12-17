@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/raylytics/would-you-kindly/internal/beads"
@@ -92,28 +91,25 @@ type nextFetch struct {
 // without it.
 func fetchNext(ctx context.Context, subs []inboxSub) []nextFetch {
 	out := make([]nextFetch, len(subs))
-	var wg sync.WaitGroup
-	for i, s := range subs {
-		wg.Add(1)
-		go func(i int, s inboxSub) {
-			defer wg.Done()
-			f := nextFetch{sub: s}
-			var errs []error
-			var err error
-			if f.inbox, err = s.client.Query(ctx, inboxQuery); err != nil {
-				errs = append(errs, fmt.Errorf("inbox: %w", err))
-			}
-			if f.ready, err = s.client.Ready(ctx); err != nil {
-				errs = append(errs, fmt.Errorf("ready: %w", err))
-			}
-			if f.inProgress, err = s.client.ListInProgress(ctx); err != nil {
-				errs = append(errs, fmt.Errorf("in-progress: %w", err))
-			}
-			f.err = errors.Join(errs...)
-			out[i] = f
-		}(i, s)
-	}
-	wg.Wait()
+	boundedEach(len(subs), func(i int) {
+		s := subs[i]
+		f := nextFetch{sub: s}
+		var errs []error
+		var err error
+		if f.inbox, err = retryRead(ctx, func(ctx context.Context) ([]beads.Issue, error) {
+			return s.client.Query(ctx, inboxQuery)
+		}); err != nil {
+			errs = append(errs, fmt.Errorf("inbox: %w", err))
+		}
+		if f.ready, err = retryRead(ctx, s.client.Ready); err != nil {
+			errs = append(errs, fmt.Errorf("ready: %w", err))
+		}
+		if f.inProgress, err = retryRead(ctx, s.client.ListInProgress); err != nil {
+			errs = append(errs, fmt.Errorf("in-progress: %w", err))
+		}
+		f.err = errors.Join(errs...)
+		out[i] = f
+	})
 	return out
 }
 
@@ -296,6 +292,9 @@ func runNext(args []string) int {
 			return 1
 		}
 		res.Claimed = &out
+		if out.BDTimedOut {
+			fmt.Fprintln(os.Stderr, "wyk next: bd timed out on the claim, but a re-read shows it landed")
+		}
 		if !*asJSON {
 			printClaimOutcome(out, false, false)
 		}

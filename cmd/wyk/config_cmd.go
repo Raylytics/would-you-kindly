@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/raylytics/would-you-kindly/internal/beads"
 	"github.com/raylytics/would-you-kindly/internal/hooks"
 	"github.com/raylytics/would-you-kindly/internal/lease"
 	"github.com/raylytics/would-you-kindly/internal/wykconfig"
@@ -136,6 +137,28 @@ var configKeys = []configKey{
 			return nil
 		},
 		effectiveDefault: "all",
+	},
+	{
+		name: "bd.timeout_seconds",
+		desc: "seconds one bd call may take before wyk gives up (0 = built-in default); $WYK_BD_TIMEOUT overrides per run",
+		get: func(c wykconfig.Config) string {
+			if c.BD.TimeoutSeconds == 0 {
+				return ""
+			}
+			return strconv.Itoa(c.BD.TimeoutSeconds)
+		},
+		set: func(c *wykconfig.Config, v string) error {
+			n, err := strconv.Atoi(strings.TrimSpace(v))
+			if err != nil {
+				return fmt.Errorf("%w %q for bd.timeout_seconds (use a whole number of seconds)", wykconfig.ErrInvalidValue, v)
+			}
+			if err := wykconfig.ValidateBDTimeout(n); err != nil {
+				return err
+			}
+			c.BD.TimeoutSeconds = n
+			return nil
+		},
+		effectiveDefault: strconv.Itoa(int(beads.DefaultTimeout / time.Second)),
 	},
 	{
 		name: "claim_ttl",

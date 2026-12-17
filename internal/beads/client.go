@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -76,34 +77,73 @@ type Client struct {
 	runner runner
 }
 
-// defaultBDTimeout is the per-call deadline when WYK_BD_TIMEOUT is unset.
-const defaultBDTimeout = 10 * time.Second
+// defaultBDTimeout is the per-call deadline when neither WYK_BD_TIMEOUT
+// nor config.json's bd.timeout_seconds sets one. It was 10s until
+// would-you-kindly-5zbx: routine reads measured 6.9-7.6s on a loaded
+// machine, writes with --dolt-auto-commit=on take longer, and a write
+// that outlived the deadline was reported as failed although it landed.
+const defaultBDTimeout = 30 * time.Second
 
-// NewClient returns a Client with sensible defaults. The per-call
-// timeout can be overridden with WYK_BD_TIMEOUT — either a Go duration
-// ("20s", "1m500ms") or a bare number of seconds ("20") — so large
-// workspaces / slow filesystems can extend it without a recompile.
-// An unparseable or non-positive value falls back to the default.
-// (would-you-kindly-qhdf)
-func NewClient() *Client {
-	return &Client{Binary: "bd", Timeout: BDTimeoutFromEnv()}
+// DefaultTimeout is defaultBDTimeout, exported for `wyk config list` to
+// show as the effective value of an unset bd.timeout_seconds.
+const DefaultTimeout = defaultBDTimeout
+
+// configuredTimeout is config.json's bd.timeout_seconds, installed once
+// at startup by SetConfiguredTimeout. Zero means unset. Atomic because
+// the multi-repo fan-outs build clients from many goroutines.
+var configuredTimeout atomic.Int64
+
+// SetConfiguredTimeout installs the config-file timeout (bd.timeout_seconds)
+// that EffectiveTimeout falls back to when WYK_BD_TIMEOUT is unset. A
+// non-positive value clears it. wyk calls this once at startup.
+func SetConfiguredTimeout(d time.Duration) {
+	if d < 0 {
+		d = 0
+	}
+	configuredTimeout.Store(int64(d))
 }
 
-// BDTimeoutFromEnv resolves the per-call bd timeout from WYK_BD_TIMEOUT,
-// falling back to defaultBDTimeout. Exported so other entry points
-// (e.g. doctor's per-repo probe) can honor the same override.
-func BDTimeoutFromEnv() time.Duration {
-	raw := strings.TrimSpace(os.Getenv("WYK_BD_TIMEOUT"))
-	if raw == "" {
-		return defaultBDTimeout
+// NewClient returns a Client with sensible defaults; its per-call
+// timeout is EffectiveTimeout.
+func NewClient() *Client {
+	return &Client{Binary: "bd", Timeout: EffectiveTimeout()}
+}
+
+// EffectiveTimeout resolves the per-call bd timeout: WYK_BD_TIMEOUT (a
+// Go duration like "45s" or a bare number of seconds) for one run, then
+// config.json's bd.timeout_seconds, then defaultBDTimeout. An
+// unparseable or non-positive env value is ignored. Exported so entry
+// points that build their own deadline around bd calls (doctor's probe,
+// the agent-nudge hook) use the same value the client does.
+// (would-you-kindly-qhdf, would-you-kindly-5zbx)
+func EffectiveTimeout() time.Duration {
+	if raw := strings.TrimSpace(os.Getenv("WYK_BD_TIMEOUT")); raw != "" {
+		if d, err := time.ParseDuration(raw); err == nil && d > 0 {
+			return d
+		}
+		if secs, err := strconv.Atoi(raw); err == nil && secs > 0 {
+			return time.Duration(secs) * time.Second
+		}
 	}
-	if d, err := time.ParseDuration(raw); err == nil && d > 0 {
+	if d := time.Duration(configuredTimeout.Load()); d > 0 {
 		return d
 	}
-	if secs, err := strconv.Atoi(raw); err == nil && secs > 0 {
-		return time.Duration(secs) * time.Second
-	}
 	return defaultBDTimeout
+}
+
+// FanoutConcurrency is the cap on concurrent per-workspace bd calls in a
+// multi-repo fan-out: WYK_FETCH_CONCURRENCY when it is a whole number
+// >= 1, else fallback. Each bd call may cold-start that workspace's
+// embedded Dolt engine, and starting every registered repo at the same
+// instant makes them contend until all of them miss the deadline
+// (would-you-kindly-8sxl: ~36 repos, every one timed out at 10s, while
+// one alone answered in 2s). The TUI's background fetch and the CLI's
+// one-shot commands pick different fallbacks; the env var tunes both.
+func FanoutConcurrency(fallback int) int {
+	if n, err := strconv.Atoi(strings.TrimSpace(os.Getenv("WYK_FETCH_CONCURRENCY"))); err == nil && n >= 1 {
+		return n
+	}
+	return fallback
 }
 
 // --- read methods --------------------------------------------------
@@ -502,6 +542,12 @@ type CreateOptions struct {
 	// Due is forwarded as bd's `--due` (e.g. "+1d", "2026-01-15").
 	// Empty means no due date.
 	Due string
+	// Description, when non-empty, is written in the same bd call, piped
+	// on stdin (`--stdin`) so a long runbook avoids argv limits and shell
+	// quoting. Filing the body with the issue is what makes `wyk handoff
+	// -create` one write: a timeout can no longer leave an issue that has
+	// its labels but no runbook (would-you-kindly-5zbx).
+	Description string
 }
 
 // Create runs `bd create <title> --silent` with the given options
@@ -524,11 +570,38 @@ func (c *Client) Create(ctx context.Context, opts CreateOptions) (string, error)
 	if opts.Due != "" {
 		args = append(args, "--due="+opts.Due)
 	}
-	out, err := c.run(ctx, nil, args...)
+	var stdin io.Reader
+	if opts.Description != "" {
+		args = append(args, "--stdin")
+		stdin = strings.NewReader(opts.Description)
+	}
+	out, err := c.run(ctx, stdin, args...)
 	if err != nil {
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// ListCreatedSince runs `bd list --label <l>... --created-after <since>
+// --limit=0 --json`: the open issues created after since that carry
+// every given label. It is how a create whose bd call timed out finds
+// out whether the issue landed anyway — wyk files its provenance labels
+// in the create itself, so the new issue is identifiable by them plus
+// the time window even though bd never printed its ID. Empty labels are
+// skipped. (would-you-kindly-5zbx)
+func (c *Client) ListCreatedSince(ctx context.Context, since time.Time, labels []string) ([]Issue, error) {
+	args := []string{"list"}
+	for _, l := range labels {
+		if l != "" {
+			args = append(args, "--label", l)
+		}
+	}
+	args = append(args, "--created-after", since.UTC().Format(time.RFC3339), noLimitFlag, "--json")
+	out, err := c.run(ctx, nil, args...)
+	if err != nil {
+		return nil, err
+	}
+	return parseIssues(out)
 }
 
 // AddLabel adds a label to an issue (`bd label add <id> <label>`).
