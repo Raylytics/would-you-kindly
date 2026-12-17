@@ -136,7 +136,11 @@ Field by field:
   `question` (`## Question`), or empty.
 - **`repo`** — the workspace: the registry's short name (what the TUI's
   Repo column shows; the directory basename when unregistered), its
-  absolute path, and bd's `issue_prefix`.
+  absolute path, and bd's `issue_prefix`. An event from a linked git
+  worktree still names the main checkout here, because bd shares one
+  database across a repository's worktrees. The worktree is in
+  `repo.worktree_path`, which is absent otherwise. Key external records
+  on `repo.name`, never on the worktree.
 - **`identity`**, **`session`**, **`note`** — the `-identity` routing
   target, the Claude Code session id that filed it, and the `-note`
   text, when present.
