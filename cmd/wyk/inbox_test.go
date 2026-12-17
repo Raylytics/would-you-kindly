@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/raylytics/would-you-kindly/internal/beads"
 )
@@ -234,5 +235,59 @@ func TestInboxSlim_ClearsBodiesKeepsCore(t *testing.T) {
 	}
 	if all[0].ID != "a-1" || all[0].Title != "t" || all[0].Status != "open" || all[0].Priority != 0 {
 		t.Errorf("slim dropped a core field: %+v", all[0])
+	}
+}
+
+func pinInboxNow(t *testing.T, at time.Time) {
+	t.Helper()
+	prev := inboxNow
+	inboxNow = func() time.Time { return at }
+	t.Cleanup(func() { inboxNow = prev })
+}
+
+// The inbox hides an issue whose defer date is still ahead, whatever its
+// status, as `bd ready` does, and shows it from that date on
+// (would-you-kindly-wea1: ebay-watchlist-watch-3gu, open with
+// defer_until 2026-12-29, was listed on 2026-12-17).
+func TestSplitInboxResults_HidesIssuesDeferredToLater(t *testing.T) {
+	deferUntil := time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC)
+	subs := []inboxSub{{name: "ebay-watchlist-watch"}}
+	rows := func() [][]beads.Issue {
+		return [][]beads.Issue{{
+			{ID: "3gu", Status: "open", Labels: []string{"src:agent"}, DeferUntil: deferUntil},
+			{ID: "now", Status: "open", Labels: []string{"src:agent"}},
+		}}
+	}
+
+	pinInboxNow(t, time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC))
+	got, _ := splitInboxResults(subs, rows(), []error{nil})
+	if len(got) != 1 || got[0].ID != "now" {
+		t.Fatalf("before the defer date: got %+v, want only the undeferred issue", got)
+	}
+
+	pinInboxNow(t, deferUntil.Add(time.Minute))
+	got, _ = splitInboxResults(subs, rows(), []error{nil})
+	if len(got) != 2 {
+		t.Fatalf("after the defer date: got %+v, want both", got)
+	}
+}
+
+// -json carries the defer date, so a reader can see why an issue that
+// matches the query is missing, or when it will appear.
+func TestIssueJSON_CarriesDeferUntil(t *testing.T) {
+	var i beads.Issue
+	if err := json.Unmarshal([]byte(`{"id":"x","status":"open","defer_until":"2026-12-29T00:00:00Z"}`), &i); err != nil {
+		t.Fatal(err)
+	}
+	if !i.DeferUntil.Equal(time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("DeferUntil = %v", i.DeferUntil)
+	}
+	out, _ := json.Marshal(i)
+	if !strings.Contains(string(out), `"defer_until":"2026-12-29T00:00:00Z"`) {
+		t.Errorf("marshalled = %s, want defer_until kept", out)
+	}
+	out, _ = json.Marshal(beads.Issue{ID: "y"})
+	if strings.Contains(string(out), "defer_until") {
+		t.Errorf("an issue with no defer date should not emit the field: %s", out)
 	}
 }

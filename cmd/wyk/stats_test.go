@@ -201,3 +201,17 @@ func TestAttachStatsErrors_PopulatesErrorsField(t *testing.T) {
 		t.Errorf("stats Errors not populated; got %+v", s.Errors)
 	}
 }
+
+// The stats inbox count follows the inbox: an issue deferred to a later
+// date is not counted (would-you-kindly-wea1).
+func TestComputeStats_InboxCountSkipsIssuesDeferredToLater(t *testing.T) {
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	s := computeStats([]beads.Issue{
+		{ID: "a", Status: "open", Labels: []string{"src:agent"}},
+		{ID: "b", Status: "open", Labels: []string{"src:agent"}, DeferUntil: now.Add(24 * time.Hour)},
+		{ID: "c", Status: "open", Labels: []string{"src:agent"}, DeferUntil: now.Add(-24 * time.Hour)},
+	}, now)
+	if s.InboxCount != 2 {
+		t.Fatalf("InboxCount = %d, want 2 (a, and c whose date has passed)", s.InboxCount)
+	}
+}

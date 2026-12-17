@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"time"
 
 	"github.com/raylytics/would-you-kindly/internal/beads"
 	"github.com/raylytics/would-you-kindly/internal/sanitize"
@@ -280,18 +281,30 @@ func fetchInbox(subs []inboxSub, query string) ([]beads.Issue, []subError) {
 func splitInboxResults(subs []inboxSub, issues [][]beads.Issue, errs []error) ([]beads.Issue, []subError) {
 	var all []beads.Issue
 	var subErrs []subError
+	now := inboxNow()
 	for i, s := range subs {
 		if errs[i] != nil {
 			subErrs = append(subErrs, subError{repo: s.name, err: errs[i]})
 			continue
 		}
-		for j := range issues[i] {
-			issues[i][j].Repo = s.name
+		for _, is := range issues[i] {
+			// A defer date still ahead means not due yet: `bd ready` hides
+			// such an issue whatever its status, and bd's query language
+			// has no defer field to exclude it with, so the inbox applies
+			// the rule here (would-you-kindly-wea1). Covers `wyk inbox` and
+			// the agent-nudge hook, which both read fetchInbox.
+			if is.DeferredPast(now) {
+				continue
+			}
+			is.Repo = s.name
+			all = append(all, is)
 		}
-		all = append(all, issues[i]...)
 	}
 	return all, subErrs
 }
+
+// inboxNow is the clock the inbox's defer rule reads; a var for tests.
+var inboxNow = time.Now
 
 // filterByMaxPriority keeps only issues at priority <= max. bd
 // uses lower numbers for higher priority (P0 most urgent), so

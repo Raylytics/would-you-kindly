@@ -51,6 +51,11 @@ type Issue struct {
 	// later event for the same issue can find the external task.
 	DueAt       time.Time `json:"due_at,omitzero"`
 	ExternalRef string    `json:"external_ref,omitempty"`
+	// DeferUntil is bd's defer date (`bd defer --until`, `bd update
+	// --defer`). `bd ready` hides an issue until then whatever its status:
+	// `bd update --defer <date> --status open` leaves it open but not yet
+	// due. wyk's inbox applies the same rule (would-you-kindly-wea1).
+	DeferUntil time.Time `json:"defer_until,omitzero"`
 
 	// AcceptanceCriteria and Design are bd's structured sections
 	// (`bd create --acceptance` / `--design`, checked by `--validate`);
@@ -168,4 +173,11 @@ func (i Issue) IsAgentHandoff() bool {
 // AGENT branch and the doctor's owner guard so the three stay in lockstep.
 func (i Issue) IsAgentOwned() bool {
 	return !i.IsHuman() && (i.HasLabel("src:agent") || i.HasLabel("src:human"))
+}
+
+// DeferredPast reports whether the issue's defer date is still ahead of
+// now, so it is not yet due: the rule `bd ready` applies. A zero
+// DeferUntil (no defer date) never is.
+func (i Issue) DeferredPast(now time.Time) bool {
+	return !i.DeferUntil.IsZero() && i.DeferUntil.After(now)
 }

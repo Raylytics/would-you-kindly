@@ -144,3 +144,16 @@ func TestFilterRowsToIdentity_EmptyIsCollective(t *testing.T) {
 		t.Fatalf("got=%+v, want the routed row kept", got)
 	}
 }
+
+// An inbox row whose defer date is still ahead is not offered: bd ready's
+// rule, which the ready pool already follows (would-you-kindly-wea1).
+func TestRankNext_InboxRowDeferredToLaterIsNotOffered(t *testing.T) {
+	f := nextFetch{sub: inboxSub{name: "r1"}, inbox: []beads.Issue{
+		{ID: "r1-later", Status: "open", Labels: []string{"src:agent"}, DeferUntil: claimNow.Add(48 * time.Hour)},
+		{ID: "r1-due", Status: "open", Labels: []string{"src:agent"}, DeferUntil: claimNow.Add(-time.Hour)},
+	}}
+	rows, _ := rankNext([]nextFetch{f}, "me", claimNow, time.Hour)
+	if len(rows) != 1 || rows[0].ID != "r1-due" {
+		t.Fatalf("rows=%+v, want only the issue whose defer date has passed", rows)
+	}
+}
