@@ -25,14 +25,13 @@ REPO=${WYK_SNAPSHOT_REPO:-would-you-kindly}
 
 command -v jq >/dev/null || { echo "backlog-snapshot: jq is required" >&2; exit 1; }
 
-TMPBIN=
-cleanup() { rm -rf "$TMPBIN" "$OUT.tmp"; }   # a failed run leaves no .tmp in docs/
+WORK=$(mktemp -d)
+cleanup() { rm -rf "$WORK" "$OUT.tmp"; }   # a failed run leaves no .tmp in docs/
 trap cleanup EXIT
 WYK=${WYK:-}
 if [ -z "$WYK" ]; then
-  TMPBIN=$(mktemp -d)
-  (cd "$ROOT" && go build -o "$TMPBIN/wyk" ./cmd/wyk)
-  WYK=$TMPBIN/wyk
+  (cd "$ROOT" && go build -o "$WORK/wyk" ./cmd/wyk)
+  WYK=$WORK/wyk
 fi
 
 # Redaction patterns: one Oniguruma regex per line, # comments and blanks
@@ -46,7 +45,30 @@ if [ -f "$REDACT" ]; then
 fi
 TODAY=$(date -u +%Y-%m-%d)
 
-"$WYK" export -repo "$REPO" -closed -compact | jq -r --arg today "$TODAY" --arg repo "$REPO" --argjson redacts "$REDACTS" '
+# Export to a file and check it before rendering. Piped straight into the
+# renderer, a failed export surfaced only as jq's "Cannot iterate over
+# null": wyk export exits 1 and records the repo's error in the JSON with
+# no issue list, but under pipefail the pipeline reports jq's status, and
+# the error itself was never printed (would-you-kindly-howl).
+EXPORT=$WORK/export.json
+export_rc=0
+"$WYK" export -repo "$REPO" -closed -compact > "$EXPORT" || export_rc=$?
+problem=$(jq -r --arg repo "$REPO" '
+  ([.repos[]? | select(.name == $repo)] | first) as $r
+  | if $r == null then "repo \($repo) is not in the export; is it registered? (wyk registry list)"
+    elif ($r.error // "") != "" then "wyk export could not read \($repo): \($r.error)"
+    elif ($r.issues | type) != "array" then "the export has no issue list for \($repo)"
+    else empty end' "$EXPORT" 2>/dev/null) || problem="wyk export did not write JSON (exit $export_rc)"
+if [ -z "$problem" ] && [ "$export_rc" -ne 0 ]; then
+  problem="wyk export exited $export_rc"
+fi
+if [ -n "$problem" ]; then
+  echo "backlog-snapshot: $problem" >&2
+  echo "backlog-snapshot: $OUT not changed" >&2
+  exit 1
+fi
+
+jq -r --arg today "$TODAY" --arg repo "$REPO" --argjson redacts "$REDACTS" '
   def day: if . == null or . == "" then "" else .[0:10] end;
   def epoch: sub("\\.[0-9]+"; "") | sub("Z$"; "+0000")
              | sub("(?<h>[+-][0-9]{2}):(?<m>[0-9]{2})$"; "\(.h)\(.m)")
@@ -112,7 +134,7 @@ TODAY=$(date -u +%Y-%m-%d)
       ( $closed[] | closed_row ),
       ""
     ] | join("\n")
-' > "$OUT.tmp"
+' "$EXPORT" > "$OUT.tmp"
 # Not an && chain: under set -e a failing member of `a && b` does not abort,
 # so a jq error used to print "wrote" and exit 0 (found fixing roborev #6174).
 mv "$OUT.tmp" "$OUT"
