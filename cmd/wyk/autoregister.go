@@ -47,6 +47,26 @@ func findBeadsRoot(dir string) (string, bool) {
 	}
 }
 
+// workspaceRoot is the bd workspace a write from dir lands in: the main
+// checkout when dir is inside a linked git worktree (bd finds the main
+// checkout's database through git's common dir, and a worktree may hold
+// no .beads/ of its own, or a tracked copy of its config files), else the
+// nearest ancestor holding .beads/. Registering the worktree instead
+// would add a second registry entry for the same database, named after
+// the worktree directory (would-you-kindly-ypas).
+func workspaceRoot(dir string) (string, bool) {
+	start := dir
+	if start == "" {
+		start, _ = os.Getwd()
+	}
+	if main, _, ok := mainCheckout(start); ok {
+		if fi, err := os.Stat(filepath.Join(main, beadsDirName)); err == nil && fi.IsDir() {
+			return main, true
+		}
+	}
+	return findBeadsRoot(dir)
+}
+
 // maybeAutoRegister is the seam every wyk write goes through to keep the
 // repo it just wrote to visible in the multi-repo views. Production wires
 // it to realMaybeAutoRegister; tests swap a stub so they can assert the
@@ -73,7 +93,7 @@ var maybeAutoRegister = realMaybeAutoRegister
 // Undo is `wyk registry remove <name>`; a workspace that later moves or
 // disappears is swept by `wyk registry prune`.
 func realMaybeAutoRegister(cmdName, dir string, w io.Writer) {
-	root, ok := findBeadsRoot(dir)
+	root, ok := workspaceRoot(dir)
 	if !ok {
 		// Not a bd workspace (or unreadable). bd itself would have
 		// failed the write we're following, so there is nothing to

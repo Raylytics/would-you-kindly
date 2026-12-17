@@ -99,6 +99,11 @@ type Repo struct {
 	// Prefix is bd's issue_prefix for the workspace (e.g. "wyk" for
 	// wyk-42). Empty when bd could not be asked.
 	Prefix string `json:"prefix,omitempty"`
+	// WorktreePath is the linked git worktree the event came from, when
+	// it did. Name and Path still describe the main checkout: bd shares
+	// one database across a repository's worktrees, so the issue belongs
+	// to the repository, not the worktree (would-you-kindly-ypas).
+	WorktreePath string `json:"worktree_path,omitempty"`
 }
 
 // External is the reference a previous hook run recorded for this
