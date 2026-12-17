@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -44,4 +45,21 @@ func mainCheckout(dir string) (main, worktree string, ok bool) {
 		return "", "", false
 	}
 	return filepath.Dir(common), top, true
+}
+
+// mainWorkspace is mainCheckout narrowed to the case where the main
+// checkout holds the bd workspace (.beads/). A worktree whose main
+// checkout has none (one with its own .beads/) is its own workspace, and
+// ok is false. hookRepo and workspaceRoot both resolve through this, so
+// the hook payload names the directory auto-register registers
+// (roborev #8519).
+func mainWorkspace(dir string) (main, worktree string, ok bool) {
+	main, worktree, ok = mainCheckout(dir)
+	if !ok {
+		return "", "", false
+	}
+	if fi, err := os.Stat(filepath.Join(main, beadsDirName)); err != nil || !fi.IsDir() {
+		return "", "", false
+	}
+	return main, worktree, true
 }

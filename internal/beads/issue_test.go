@@ -50,7 +50,7 @@ func TestBlockingDependencies(t *testing.T) {
 	}
 }
 
-func TestDeferredPast(t *testing.T) {
+func TestNotYetDue(t *testing.T) {
 	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
 	cases := []struct {
 		name  string
@@ -63,8 +63,8 @@ func TestDeferredPast(t *testing.T) {
 		{"exactly now is due", now, false},
 	}
 	for _, c := range cases {
-		if got := (Issue{DeferUntil: c.until}).DeferredPast(now); got != c.want {
-			t.Errorf("%s: DeferredPast = %v, want %v", c.name, got, c.want)
+		if got := (Issue{DeferUntil: c.until}).NotYetDue(now); got != c.want {
+			t.Errorf("%s: NotYetDue = %v, want %v", c.name, got, c.want)
 		}
 	}
 }

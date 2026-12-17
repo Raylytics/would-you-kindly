@@ -402,7 +402,7 @@ func collectDoctorChecks() []check {
 		name:   "handoff convention",
 		status: statusPass,
 		detail: "human-flagged tasks carry: label=human + label=src:agent\n" +
-			"agent inbox: " + agentInboxQuery + "\n" +
+			"agent inbox: " + agentInboxQuery + ", minus issues deferred to a later date (read it with `wyk inbox`)\n" +
 			"multi-agent: route with `wyk handoff --identity <name>` (label src:agent:<name>); read with `wyk inbox --identity <name>` / $WYK_AGENT_IDENTITY\n" +
 			"shared workspace: `wyk next -claim` picks + checks out work as an expiring lease; `wyk claim -renew` keeps it\n" +
 			"prefer `wyk handoff <id>` over hand-rolling labels; full text in `wyk conventions`",

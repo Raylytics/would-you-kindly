@@ -138,3 +138,25 @@ func TestMainCheckout_RealGitWorktree(t *testing.T) {
 		t.Errorf("workspaceRoot(worktree) = (%q, %v), want the main checkout %s", root, ok, main)
 	}
 }
+
+// A worktree with its own .beads/ while the main checkout has none is its
+// own workspace. The hook payload and auto-register must name the same
+// directory for it (roborev #8519): before, auto-register registered the
+// worktree but the payload named the main checkout.
+func TestWorktreeWithOwnBeads_PayloadAndRegistryAgree(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	main, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt := mkWorkspace(t)
+	stubWorktreeInfo(t, filepath.Join(main, ".git", "worktrees", "x"), filepath.Join(main, ".git"), wt, nil)
+
+	root, ok := workspaceRoot(wt)
+	if !ok || root != wt {
+		t.Fatalf("workspaceRoot = (%q, %v), want the worktree %s", root, ok, wt)
+	}
+	if r := hookRepo(context.Background(), nil, wt); r.Path != root || r.WorktreePath != "" {
+		t.Fatalf("hookRepo = %+v, want Path %s (what auto-register registers) and no worktree_path", r, root)
+	}
+}

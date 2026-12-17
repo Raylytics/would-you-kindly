@@ -181,10 +181,10 @@ func (i Issue) IsAgentOwned() bool {
 	return !i.IsHuman() && (i.HasLabel("src:agent") || i.HasLabel("src:human"))
 }
 
-// DeferredPast reports whether the issue's defer date is still ahead of
-// now, so it is not yet due: the rule `bd ready` applies. A zero
-// DeferUntil (no defer date) never is.
-func (i Issue) DeferredPast(now time.Time) bool {
+// NotYetDue reports whether the issue's defer date is still ahead of
+// now: the rule `bd ready` applies. An issue with no defer date is
+// always due.
+func (i Issue) NotYetDue(now time.Time) bool {
 	return !i.DeferUntil.IsZero() && i.DeferUntil.After(now)
 }
 

@@ -373,3 +373,24 @@ func TestSplit_PaneShowsFactLines(t *testing.T) {
 		t.Errorf("split view is %d lines tall on a 40-line terminal", h)
 	}
 }
+
+// A refetch that brings fresher list fields for the staged row re-stages
+// the pane from the slim list row. bd list carries no comments, so the
+// enriched thread must be carried across with the notes, or it blinks out
+// until the next bd show (roborev #8523).
+func TestSplit_RefetchKeepsEnrichedCommentThread(t *testing.T) {
+	m, src := splitFixture(t, 160, 40)
+	enriched := m.visible[m.cursor]
+	enriched.Notes = "a note"
+	enriched.Comments = []beads.Comment{{Author: "basicdo", Text: "relayed completion note"}}
+	m.detailIssue = enriched
+
+	src.issues[0].Title = "retitled by someone else"
+	m = applyFetched(m, src)
+	if m.detailIssue.Title != "retitled by someone else" {
+		t.Fatalf("the refetch should re-stage the row; title=%q", m.detailIssue.Title)
+	}
+	if len(m.detailIssue.Comments) != 1 || !strings.Contains(m.View(), "relayed completion note") {
+		t.Fatalf("the comment thread must survive the re-stage; comments=%+v", m.detailIssue.Comments)
+	}
+}
