@@ -752,3 +752,81 @@ func TestDetailView_HeightStaysWithinTerminal(t *testing.T) {
 		})
 	}
 }
+
+// bd's comment thread renders under "comments", after the notes, oldest
+// first so the newest reads last, each under its author and age
+// (would-you-kindly-4hgm: BasicDo's relayed completion notes are bd
+// comments, and the detail view did not show them).
+func TestDetailBody_RendersCommentThreadNewestLast(t *testing.T) {
+	now := time.Now()
+	i := beads.Issue{
+		Description: "the runbook",
+		Notes:       "a note from c",
+		Comments: []beads.Comment{
+			{Author: "basicdo", Text: "[basicdo:completion-note task=t1] newer", CreatedAt: now.Add(-time.Hour)},
+			{Author: "Evan J Ray", Text: "older", CreatedAt: now.Add(-48 * time.Hour)},
+			{Author: "nobody", Text: "   ", CreatedAt: now},
+		},
+	}
+	out, _ := detailBody(i, 0, nil, nil, false, false, -1)
+	if strings.Count(out, "comments") != 1 {
+		t.Fatalf("want one comments section holding notes and thread; got:\n%s", out)
+	}
+	note, older, newer := strings.Index(out, "a note from c"), strings.Index(out, "older"), strings.Index(out, "newer")
+	if note < 0 || older < 0 || newer < 0 || note >= older || older >= newer {
+		t.Fatalf("want notes, then the thread oldest first; got:\n%s", out)
+	}
+	for _, by := range []string{"Evan J Ray · " + relTime(now.Add(-48*time.Hour)), "basicdo · " + relTime(now.Add(-time.Hour))} {
+		if !strings.Contains(out, by) {
+			t.Errorf("missing byline %q; got:\n%s", by, out)
+		}
+	}
+	if strings.Contains(out, "nobody") {
+		t.Errorf("a blank comment should not render; got:\n%s", out)
+	}
+}
+
+func TestDetailBody_CommentsWithoutNotesStillRender(t *testing.T) {
+	i := beads.Issue{Comments: []beads.Comment{{Author: "a", Text: "only a comment"}}}
+	out, _ := detailBody(i, 0, nil, nil, false, false, -1)
+	if !strings.Contains(out, "comments") || !strings.Contains(out, "only a comment") {
+		t.Fatalf("got:\n%s", out)
+	}
+	if out2, _ := detailBody(beads.Issue{}, 0, nil, nil, false, false, -1); strings.Contains(out2, "comments") {
+		t.Errorf("no notes and no thread: the section should collapse; got:\n%s", out2)
+	}
+}
+
+// After Detail, the issue comes from bd show, which has the comments but
+// no comment_count; the activity line must still count them.
+func TestDetailFactLines_CountsCommentsFromTheThread(t *testing.T) {
+	i := beads.Issue{Comments: []beads.Comment{{Text: "a"}, {Text: "b"}}}
+	var got string
+	for _, f := range detailFactLines(i) {
+		if f.label == "activity" {
+			got = f.text
+		}
+	}
+	if got != "2 comments" {
+		t.Errorf("activity = %q, want %q", got, "2 comments")
+	}
+}
+
+func TestDetailView_YankIncludesCommentThread(t *testing.T) {
+	at := time.Date(2026, 12, 17, 18, 34, 0, 0, time.UTC)
+	src := &stubSource{issues: []beads.Issue{{ID: "a-1", Title: "t", Description: "steps", Notes: "note"}}}
+	m := applyFetched(New(src), src)
+	m.mode = modeDetail
+	m.detailIssue = m.visible[0]
+	m.detailIssue.Comments = []beads.Comment{{Author: "basicdo", Text: "done", CreatedAt: at}}
+
+	var copied string
+	orig := clipboardCopy
+	clipboardCopy = func(s string) error { copied = s; return nil }
+	t.Cleanup(func() { clipboardCopy = orig })
+
+	_, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	if want := "steps\n\nnote\n\nbasicdo, 2026-12-17 18:34 UTC:\ndone"; copied != want {
+		t.Errorf("copied %q, want %q", copied, want)
+	}
+}

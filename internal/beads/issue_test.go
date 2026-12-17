@@ -1,6 +1,8 @@
 package beads
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -64,5 +66,25 @@ func TestDeferredPast(t *testing.T) {
 		if got := (Issue{DeferUntil: c.until}).DeferredPast(now); got != c.want {
 			t.Errorf("%s: DeferredPast = %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// bd show --json embeds the comment thread; it parses into Comments with
+// author, text and time (would-you-kindly-4hgm).
+func TestIssue_ParsesCommentThread(t *testing.T) {
+	raw := `{"id":"probe-14v","status":"open","comments":[{"id":"01a2","issue_id":"probe-14v","author":"Evan J Ray","text":"done","created_at":"2026-12-17T18:34:58Z"}]}`
+	var i Issue
+	if err := json.Unmarshal([]byte(raw), &i); err != nil {
+		t.Fatal(err)
+	}
+	if len(i.Comments) != 1 {
+		t.Fatalf("Comments = %+v", i.Comments)
+	}
+	c := i.Comments[0]
+	if c.Author != "Evan J Ray" || c.Text != "done" || !c.CreatedAt.Equal(time.Date(2026, 12, 17, 18, 34, 58, 0, time.UTC)) {
+		t.Errorf("comment = %+v", c)
+	}
+	if out, _ := json.Marshal(Issue{ID: "x"}); strings.Contains(string(out), "comments") {
+		t.Errorf("an issue with no comments should not emit the field: %s", out)
 	}
 }
