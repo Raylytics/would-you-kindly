@@ -143,7 +143,7 @@ func rankNext(fetches []nextFetch, me string, now time.Time, ttl time.Duration) 
 				}
 				// An inbox row whose defer date is still ahead is not due
 				// yet (bd ready's rule; the ready pool already obeys it).
-				if src == sourceInbox && i.DeferredPast(now) {
+				if src == sourceInbox && i.NotYetDue(now) {
 					continue
 				}
 				l := lease.Of(i, now, ttl)

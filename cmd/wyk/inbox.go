@@ -293,7 +293,7 @@ func splitInboxResults(subs []inboxSub, issues [][]beads.Issue, errs []error) ([
 			// has no defer field to exclude it with, so the inbox applies
 			// the rule here (would-you-kindly-wea1). Covers `wyk inbox` and
 			// the agent-nudge hook, which both read fetchInbox.
-			if is.DeferredPast(now) {
+			if is.NotYetDue(now) {
 				continue
 			}
 			is.Repo = s.name

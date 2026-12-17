@@ -216,7 +216,7 @@ func computeStats(all []beads.Issue, now time.Time) Stats {
 		// (would-you-kindly-wea1).
 		if i.HasLabel("src:agent") && !human && !closed &&
 			i.Status != "blocked" && i.Status != "deferred" && i.Status != "hooked" &&
-			!i.HasLabel("agent-handoff") && !i.DeferredPast(now) {
+			!i.HasLabel("agent-handoff") && !i.NotYetDue(now) {
 			s.InboxCount++
 		}
 		if closed && !i.ClosedAt.IsZero() {

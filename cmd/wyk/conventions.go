@@ -54,7 +54,10 @@ done. The agent's inbox is then anything matching:
 
     ` + agentInboxQuery + `
 
-…surfaced by 'wyk inbox' (-json for structured ingest).
+…minus any issue whose defer_until date is still ahead (bd ready's rule;
+bd's query language has no defer field, so 'wyk inbox' applies it). Read
+the inbox with 'wyk inbox' (-json for structured ingest), not the raw
+query, or a task deferred to a later date shows up as work for now.
 
 By default 'wyk inbox' (and the other multi-repo commands: stats, activity,
 dashboard, depgraph, export) query EVERY registered repo, so a human can

@@ -59,10 +59,8 @@ func workspaceRoot(dir string) (string, bool) {
 	if start == "" {
 		start, _ = os.Getwd()
 	}
-	if main, _, ok := mainCheckout(start); ok {
-		if fi, err := os.Stat(filepath.Join(main, beadsDirName)); err == nil && fi.IsDir() {
-			return main, true
-		}
+	if main, _, ok := mainWorkspace(start); ok {
+		return main, true
 	}
 	return findBeadsRoot(dir)
 }

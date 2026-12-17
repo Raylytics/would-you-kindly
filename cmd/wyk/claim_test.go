@@ -805,3 +805,22 @@ func TestClaimIssue_NonTimeoutWriteErrorIsNotReRead(t *testing.T) {
 		t.Fatalf("calls = %v, want no re-read", f.calls)
 	}
 }
+
+// renewHeld (`wyk claim -renew`, the agent-nudge hook) re-stamps each held
+// lease through renewOne. A timed-out stamp that bd committed is a renewal,
+// not a failure (roborev #8517); one that did not land still fails.
+func TestRenewOne_TimedOutStampThatLandedSucceeds(t *testing.T) {
+	stamp := lease.Stamp("claude-a", claimNow.Add(2*time.Hour), "main")
+	f := &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "in_progress", Assignee: "claude-a"}, writeErr: errBDUpdateTimeout, land: true}
+	if err := renewOne(context.Background(), f, "x-1", stamp); err != nil {
+		t.Fatalf("err = %v, want the landed renewal reported as done", err)
+	}
+}
+
+func TestRenewOne_TimedOutStampThatDidNotLandFails(t *testing.T) {
+	stamp := lease.Stamp("claude-a", claimNow.Add(2*time.Hour), "main")
+	f := &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "in_progress", Assignee: "claude-a"}, writeErr: errBDUpdateTimeout}
+	if err := renewOne(context.Background(), f, "x-1", stamp); err == nil {
+		t.Fatal("a renewal bd never committed must still fail")
+	}
+}

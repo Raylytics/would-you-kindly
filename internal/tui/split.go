@@ -227,9 +227,11 @@ func (m *Model) followCursor() tea.Cmd {
 		return nil
 	}
 	if same {
-		// Same issue, fresher list fields: keep notes + scroll, and
-		// the dep-link selection is meaningless in list focus anyway.
+		// Same issue, fresher list fields: keep notes + comments +
+		// scroll (bd list carries no comment thread), and the dep-link
+		// selection is meaningless in list focus anyway.
 		cur.Notes = m.detailIssue.Notes
+		cur.Comments = m.detailIssue.Comments
 		prev := m.detailVP.YOffset
 		m.detailIssue = cur
 		m.detailVP.SetContent(m.renderDetailBody(cur))

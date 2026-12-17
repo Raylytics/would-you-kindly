@@ -600,7 +600,7 @@ func renewHeld(ctx context.Context, subs []inboxSub, me string, ttl, renewBelow 
 			if branch == "" {
 				branch = currentBranch(s.client.Dir)
 			}
-			if err := s.client.SetMetadata(ctx, is.ID, lease.Stamp(me, now.Add(ttl), branch)); err != nil {
+			if err := renewOne(ctx, s.client, is.ID, lease.Stamp(me, now.Add(ttl), branch)); err != nil {
 				results[i].err = errors.Join(results[i].err, fmt.Errorf("%s: %w", is.ID, err))
 				continue
 			}
@@ -614,6 +614,14 @@ func renewHeld(ctx context.Context, subs []inboxSub, me string, ttl, renewBelow 
 		}
 	}
 	return renewed, errs
+}
+
+// renewOne re-stamps one held lease for renewHeld. A write that timed out
+// is re-read, as claimIssue's renew is: if the stamp landed, the lease was
+// renewed (roborev #8517).
+func renewOne(ctx context.Context, c claimClient, id string, stamp beads.Metadata) error {
+	err := c.SetMetadata(ctx, id, stamp)
+	return confirmLanded(ctx, c, id, err, func(cur beads.Issue) bool { return stampLanded(cur, stamp, "") })
 }
 
 // locateIssue finds the workspace that owns id. An explicit dir wins.

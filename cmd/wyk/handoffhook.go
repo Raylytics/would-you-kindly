@@ -70,7 +70,8 @@ type hookIssueClient interface {
 // hookRepo describes the workspace for the payload. dir is the -C
 // value ("" = cwd). A linked git worktree is described as its main
 // checkout, with the worktree in WorktreePath, since bd shares one
-// database across worktrees. The registry name wins when the workspace
+// database across worktrees — when the main checkout holds the workspace,
+// the same rule auto-register uses (mainWorkspace). The registry name wins when the workspace
 // is registered (it is what the TUI's Repo column shows); the directory
 // basename is the fallback. The bd issue prefix is asked for
 // best-effort — a missing prefix must not block a handoff.
@@ -83,7 +84,7 @@ func hookRepo(ctx context.Context, client hookIssueClient, dir string) hooks.Rep
 		path = abs
 	}
 	r := hooks.Repo{Name: filepath.Base(path), Path: path}
-	if main, wt, ok := mainCheckout(path); ok {
+	if main, wt, ok := mainWorkspace(path); ok {
 		path = main
 		r = hooks.Repo{Name: filepath.Base(main), Path: main, WorktreePath: wt}
 	}
