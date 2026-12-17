@@ -5,6 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries are generated from Conventional Commits by [git-cliff](https://git-cliff.org).
 
+## [0.10.2] - 2026-12-17
+
+### Fixed
+
+- **vc:** Ignore only root-level HANDOFF notes (#84) ([d65f6c2](https://github.com/raylytics/would-you-kindly/commit/d65f6c27c952e95bcc49ce59ca387b860ac7552d))
+- **release:** Name a stranded macOS runner instead of a bare failure (#85) ([becdedc](https://github.com/raylytics/would-you-kindly/commit/becdedc2a39cd8290ba66a6f2b3518d1717b1e00))
+- **cli:** Address review findings on #76, #78, #80 and #82 (#86) ([06f84a3](https://github.com/raylytics/would-you-kindly/commit/06f84a3506d3f7f7ba21824647219263231e2bb2))
+
 ## [0.10.1] - 2026-12-17
 
 ### Added
@@ -1981,7 +1989,8 @@ through multiple roborev rounds.
   real bd issues.
 - Any background daemon.
 
-[Unreleased]: https://github.com/raylytics/would-you-kindly/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/raylytics/would-you-kindly/compare/v0.10.2...HEAD
+[0.10.2]: https://github.com/raylytics/would-you-kindly/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/raylytics/would-you-kindly/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/raylytics/would-you-kindly/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/raylytics/would-you-kindly/compare/v0.9.0...v0.9.1
