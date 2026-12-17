@@ -47,7 +47,11 @@ op.env
 .vscode/
 *.log
 QUEUE.md
-HANDOFF*
+# Session handoff notes live at the repo root. Anchored, because on a
+# case-insensitive clone (core.ignorecase=true, the macOS default) a bare
+# HANDOFF* also matched pkg/handoff/ and cmd/wyk/handoff*.go, so new
+# source there was silently left out of commits (would-you-kindly-pfcw).
+/HANDOFF*
 bin/
 dist/
 coverage.out
