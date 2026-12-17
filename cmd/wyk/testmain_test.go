@@ -3,6 +3,9 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -63,5 +66,58 @@ func runTests(m *testing.M) int {
 	// what this line exists to prevent.
 	installHookIn = func(string, ...string) int { return 0 }
 
+	if err := disableGitSigning(); err != nil {
+		fmt.Fprintln(os.Stderr, "TestMain:", err)
+		return 1
+	}
+
 	return m.Run()
+}
+
+// disableGitSigning turns off commit and tag signing for every git process
+// the tests start, through git's GIT_CONFIG_COUNT environment overrides
+// (git 2.31+), which win over every config file. Tests commit in throwaway
+// repos, and those commits inherited the developer's global
+// commit.gpgsign: on a machine that signs through 1Password, a locked
+// agent failed four tests after about 60 seconds each
+// (would-you-kindly-bbsl). A throwaway repo has no use for the
+// developer's key. Overrides the caller already set are kept; ours are
+// appended after them.
+func disableGitSigning() error {
+	n := 0
+	if v := os.Getenv("GIT_CONFIG_COUNT"); v != "" {
+		var err error
+		if n, err = strconv.Atoi(v); err != nil || n < 0 {
+			return fmt.Errorf("GIT_CONFIG_COUNT=%q is not a count", v)
+		}
+	}
+	for _, kv := range [][2]string{{"commit.gpgsign", "false"}, {"tag.gpgsign", "false"}} {
+		if err := os.Setenv(fmt.Sprintf("GIT_CONFIG_KEY_%d", n), kv[0]); err != nil {
+			return err
+		}
+		if err := os.Setenv(fmt.Sprintf("GIT_CONFIG_VALUE_%d", n), kv[1]); err != nil {
+			return err
+		}
+		n++
+	}
+	return os.Setenv("GIT_CONFIG_COUNT", strconv.Itoa(n))
+}
+
+// TestGitSigningDisabledForTests pins would-you-kindly-bbsl: whatever the
+// developer's global config says, git run from the test binary does not
+// sign. A signing agent that is locked or prompting would otherwise fail
+// every test that commits.
+func TestGitSigningDisabledForTests(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	for _, key := range []string{"commit.gpgsign", "tag.gpgsign"} {
+		out, err := exec.Command("git", "config", "--get", key).Output()
+		if err != nil {
+			t.Fatalf("git config --get %s: %v (want the TestMain override to be visible)", key, err)
+		}
+		if got := strings.TrimSpace(string(out)); got != "false" {
+			t.Errorf("%s = %q under test, want false", key, got)
+		}
+	}
 }
