@@ -212,9 +212,11 @@ func computeStats(all []beads.Issue, now time.Time) Stats {
 		// count missing the agent-handoff exclusion inboxQuery has
 		// carried since contract v2; deferred/hooked joined blocked
 		// in the v3 amendment for bd 1.0.4, would-you-kindly-hxd8).
+		// A defer date still ahead keeps it out too, as in `wyk inbox`
+		// (would-you-kindly-wea1).
 		if i.HasLabel("src:agent") && !human && !closed &&
 			i.Status != "blocked" && i.Status != "deferred" && i.Status != "hooked" &&
-			!i.HasLabel("agent-handoff") {
+			!i.HasLabel("agent-handoff") && !i.DeferredPast(now) {
 			s.InboxCount++
 		}
 		if closed && !i.ClosedAt.IsZero() {

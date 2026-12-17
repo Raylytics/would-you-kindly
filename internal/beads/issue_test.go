@@ -1,6 +1,9 @@
 package beads
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // TestIsAgentOwned pins the owner-badge predicate: an issue is agent-owned
 // (AGENT / HUMAN-BLOCK in the TUI) when it is NOT `human`-flagged and carries
@@ -42,5 +45,24 @@ func TestBlockingDependencies(t *testing.T) {
 	}
 	if got := (Issue{}).BlockingDependencies(); got != nil {
 		t.Errorf("no edges should yield nil, got %v", got)
+	}
+}
+
+func TestDeferredPast(t *testing.T) {
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name  string
+		until time.Time
+		want  bool
+	}{
+		{"no defer date", time.Time{}, false},
+		{"date ahead", now.Add(time.Hour), true},
+		{"date passed", now.Add(-time.Hour), false},
+		{"exactly now is due", now, false},
+	}
+	for _, c := range cases {
+		if got := (Issue{DeferUntil: c.until}).DeferredPast(now); got != c.want {
+			t.Errorf("%s: DeferredPast = %v, want %v", c.name, got, c.want)
+		}
 	}
 }

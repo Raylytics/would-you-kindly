@@ -71,7 +71,12 @@ a future date or unstable subsystem (`deferred`), or another
 agent's hook (`hooked`, bd 1.0.4's in-flight marker) — and
 surfacing the issue as "work this now" sends the agent chasing an
 unblocker that hasn't arrived (it reappears the moment its status
-returns to open). The agent picks it up, either closes it (work is
+returns to open). An issue whose `defer_until` date is still ahead
+is left out as well, whatever its status, as `bd ready` does: `bd
+update <id> --defer <date> --status open` leaves an issue open but not
+yet due. bd's query language has no defer field, so `wyk inbox`
+applies this rule to the query's results, and the issue appears on
+that date. The agent picks it up, either closes it (work is
 done) or re-applies `human` after another step (back to the human
 for another round). The label flips trace the conversation.
 

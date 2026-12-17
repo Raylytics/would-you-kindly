@@ -141,6 +141,11 @@ func rankNext(fetches []nextFetch, me string, now time.Time, ttl time.Duration) 
 				if i.Status == "closed" || i.IsHuman() || i.IsAgentHandoff() {
 					continue
 				}
+				// An inbox row whose defer date is still ahead is not due
+				// yet (bd ready's rule; the ready pool already obeys it).
+				if src == sourceInbox && i.DeferredPast(now) {
+					continue
+				}
 				l := lease.Of(i, now, ttl)
 				if l.State == lease.Live && (me == "" || l.Owner != me) {
 					continue
