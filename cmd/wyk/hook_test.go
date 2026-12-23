@@ -248,6 +248,55 @@ func TestParseCloseRefs(t *testing.T) {
 			in:   "Closes: bd-1 (we'll handle bd-2 next week)",
 			want: nil,
 		},
+		// A word is not an ID (would-you-kindly-zzqa). Each of these was
+		// read as a trailer and handed to `bd close`, which resolves a
+		// partial ID: "Fixes CI" closed whichever single issue had "ci"
+		// in its hash.
+		{
+			name: "subject that starts with Fixes is prose",
+			in:   "Fixes CI\n\nThe runner image moved.",
+			want: nil,
+		},
+		{
+			name: "body line 'fixes it' is prose",
+			in:   "Subject\n\nThe retry was racing the close; this\nfixes it\n",
+			want: nil,
+		},
+		{
+			name: "body line 'Resolves conflicts' is prose",
+			in:   "Merge main\n\nResolves conflicts\n",
+			want: nil,
+		},
+		{
+			name: "a bare hash is not an ID",
+			in:   "Subject\n\nCloses: ma5",
+			want: nil,
+		},
+		{
+			name: "the ID must be on the keyword's own line",
+			in:   "Subject\n\nCloses:\n\nwould-you-kindly-ma5 is next",
+			want: nil,
+		},
+		{
+			name: "the ID must be on the keyword's own line, single word after",
+			in:   "Subject\n\nCloses:\nbd-42",
+			want: nil,
+		},
+		{
+			name: "CRLF line endings still match",
+			in:   "Subject\r\n\r\nCloses: bd-1\r\nFixes: bd-2\r\n",
+			want: []string{"bd-1", "bd-2"},
+		},
+		{
+			name: "indented trailer and tab separator still match",
+			in:   "Subject\n\n  Closes:\tbd-7  ",
+			want: []string{"bd-7"},
+		},
+		{
+			name: "upper-case ID is lowercased",
+			in:   "Closes: BD-42",
+			want: []string{"bd-42"},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

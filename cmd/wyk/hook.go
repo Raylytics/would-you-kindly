@@ -21,17 +21,29 @@ import (
 // auto-close. The convention follows what most issue trackers
 // recognise — Closes / Fixes / Resolves, case-insensitive, optionally
 // suffixed with ":" or "#", followed by an ID that looks like a bd
-// issue (lowercase + digits + hyphens, with optional ".N" suffixes
-// for hierarchical IDs like would-you-kindly-ma5.4).
+// issue: `<prefix>-<hash>`, so letters and digits with AT LEAST ONE
+// hyphen, and optional ".N" suffixes for hierarchical IDs like
+// would-you-kindly-ma5.4.
+//
+// The hyphen is what tells an ID from a word. Without it a body line
+// such as "Fixes CI" or "fixes it" was read as a trailer, and the hook
+// then ran `bd close ci` / `bd close it`. bd resolves a partial ID, so a
+// word that happened to be a unique fragment of some issue's hash closed
+// that issue (would-you-kindly-zzqa). bd resolves a hyphenated token
+// only when it starts with the workspace's own prefix.
 //
 // Anchoring to line-start (multiline mode) keeps a stray "closes:"
 // inside a code block or sentence from triggering a real close. The
-// trailing `\s*$` anchor is intentional: it enforces ONE ID PER LINE.
-// A trailer like "Closes: bd-1, bd-2" matches nothing — to close
+// trailing `[ \t\r]*$` anchor is intentional: it enforces ONE ID PER
+// LINE. A trailer like "Closes: bd-1, bd-2" matches nothing — to close
 // both, use two separate Closes lines. This avoids false positives
 // from prose like "Closes: bd-1 (we'll handle bd-2 next week)" where
 // the second token isn't really a close target.
-var closeRefRE = regexp.MustCompile(`(?im)^[\s>]*(?:closes|fixes|resolves)[:\s#]+([a-z][a-z0-9-]*(?:\.[a-z0-9-]+)*)\s*$`)
+//
+// Every gap is spaces and tabs, never `\s`: a newline in the gap let
+// "Closes:" at the end of one line take the first word of a later
+// paragraph as its ID.
+var closeRefRE = regexp.MustCompile(`(?im)^[ \t>]*(?:closes|fixes|resolves)[: \t#]+([a-z][a-z0-9]*(?:-[a-z0-9]+)+(?:\.[a-z0-9-]+)*)[ \t\r]*$`)
 
 // parseCloseRefs returns the issue IDs the commit message asks the
 // hook to auto-close, in the order they appear, with duplicates
