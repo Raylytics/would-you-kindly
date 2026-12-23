@@ -33,9 +33,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime/debug"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -465,13 +468,102 @@ func recordBDFailure(args []string, dir string, err error) {
 	// persist that content to a long-lived plaintext file. The full argv
 	// stays available only in the opt-in debug trace.
 	argv := redactBDArgs(args)
-	fmt.Fprintf(f, "%s\tbd %s\tdir=%q\tsentinel=%s\terr=%v\n",
-		time.Now().Format(time.RFC3339), argv, dir, sentinel, err)
+	// The error needs the same treatment: every error beads.Client returns
+	// starts with the full argv, so logging it as-is wrote back the values
+	// the argv column had just dropped (would-you-kindly-r4ng).
+	errText := redactBDErr(err, args)
+	fmt.Fprintf(f, "%s\tbd %s\tdir=%q\tsentinel=%s\terr=%s\n",
+		time.Now().Format(time.RFC3339), argv, dir, sentinel, errText)
 	// Also surface on the structured stream when logging is active (w5bf.4);
 	// gated on Active so a failure isn't echoed to stderr when logging is off.
 	if wyklog.Active() {
-		slog.Error("bd failure", "argv", argv, "dir", dir, "sentinel", sentinel, "err", err)
+		slog.Error("bd failure", "argv", argv, "dir", dir, "sentinel", sentinel, "err", errText)
 	}
+}
+
+// redactedValue stands in for a user-supplied bd argument in the error log.
+const redactedValue = "<redacted>"
+
+// minScrubLen is the shortest argument value redactBDErr scrubs from the
+// free text of an error. Shorter values ("on", "0", "P1") are ordinary
+// words and numbers in bd's own diagnostics ("depends on", "exit status
+// 1"), so scrubbing them would shred the message while hiding nothing.
+const minScrubLen = 4
+
+// redactBDErr renders a bd error for the always-on error log with the
+// argument values removed, to match redactBDArgs. beads.Client formats
+// its errors as "bd <argv>: <detail>" with the argv in full, so that
+// prefix is swapped for the redacted argv: that part is exact. bd's own
+// stderr, which is the detail, can also quote a value back ("no issue
+// found matching …"), so any value still standing as a whole word is
+// scrubbed, longest first: that part is best-effort (a value bd
+// truncated or re-cased is not recognised). The opt-in debug trace keeps
+// the unredacted call.
+func redactBDErr(err error, args []string) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	if joined := strings.Join(args, " "); joined != "" {
+		msg = strings.ReplaceAll(msg, joined, redactBDArgs(args))
+	}
+	values := bdArgValues(args)
+	sort.SliceStable(values, func(i, j int) bool { return len(values[i]) > len(values[j]) })
+	for _, v := range values {
+		msg = scrubWholeWord(msg, v)
+	}
+	return msg
+}
+
+// scrubWholeWord replaces each occurrence of v in s that is not part of
+// a longer word, so the value "data" is removed from `matching "data"`
+// and left alone inside "database".
+func scrubWholeWord(s, v string) string {
+	var b strings.Builder
+	for {
+		i := strings.Index(s, v)
+		if i < 0 {
+			b.WriteString(s)
+			return b.String()
+		}
+		end := i + len(v)
+		before, _ := utf8.DecodeLastRuneInString(s[:i])
+		after, _ := utf8.DecodeRuneInString(s[end:])
+		b.WriteString(s[:i])
+		if (i > 0 && isWordRune(before)) || (end < len(s) && isWordRune(after)) {
+			b.WriteString(v)
+		} else {
+			b.WriteString(redactedValue)
+		}
+		s = s[end:]
+	}
+}
+
+func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// bdArgValues lists the user-supplied values in a bd argv — what
+// redactBDArgs replaces — that are long enough to scrub: every argument
+// after the verb that is not a flag name, and the value half of a
+// --flag=value spelling.
+func bdArgValues(args []string) []string {
+	var out []string
+	for i, a := range args {
+		if i == 0 {
+			continue
+		}
+		v := a
+		if looksLikeFlag(a) {
+			eq := strings.IndexByte(a, '=')
+			if eq < 0 {
+				continue
+			}
+			v = a[eq+1:]
+		}
+		if len(v) >= minScrubLen {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // redactBDArgs renders a bd argv for the always-on error log with all
@@ -487,12 +579,12 @@ func redactBDArgs(args []string) string {
 			out = append(out, a)
 		case looksLikeFlag(a):
 			if eq := strings.IndexByte(a, '='); eq >= 0 {
-				out = append(out, a[:eq]+"=<redacted>")
+				out = append(out, a[:eq]+"="+redactedValue)
 			} else {
 				out = append(out, a)
 			}
 		default:
-			out = append(out, "<redacted>")
+			out = append(out, redactedValue)
 		}
 	}
 	return strings.Join(out, " ")
