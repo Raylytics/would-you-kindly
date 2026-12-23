@@ -465,11 +465,12 @@ func (m Model) listBottomChrome() string {
 		// Render the captured ID, not the cursor's current target —
 		// a refetch may have shifted things since the prompt opened.
 		// Bulk path: pendingTarget.ID is "" and the prompt counts
-		// the marked rows; single path: prompt shows the ID.
+		// the marked rows; single path: prompt shows the ID. A prompt
+		// opened from the focused pane is always the single path.
 		b.WriteString("\n")
-		if n := len(m.marked); n > 0 {
+		if m.promptActsOnMarks() {
 			b.WriteString(confirmStyle.Render(
-				fmt.Sprintf("close %d marked rows? [y/N]", n)))
+				fmt.Sprintf("close %d marked rows? [y/N]", len(m.marked))))
 		} else if m.pendingTarget.ID != "" {
 			b.WriteString(confirmStyle.Render(
 				fmt.Sprintf("close %s? [y/N]", m.pendingTarget.ID)))

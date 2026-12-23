@@ -59,6 +59,85 @@ func TestDetailClose_ConfirmsAndDispatches(t *testing.T) {
 	}
 }
 
+// markTwoThenOpenThird marks the first two rows, moves to the third and
+// opens it, which is how a user ends up in the detail view with marks
+// still set in the list behind it.
+func markTwoThenOpenThird(t *testing.T, m Model) Model {
+	t.Helper()
+	for _, k := range []tea.KeyMsg{
+		{Type: tea.KeyRunes, Runes: []rune{'v'}},
+		{Type: tea.KeyRunes, Runes: []rune{'j'}},
+		{Type: tea.KeyRunes, Runes: []rune{'v'}},
+		{Type: tea.KeyRunes, Runes: []rune{'j'}},
+		{Type: tea.KeyEnter},
+	} {
+		model, _ := m.Update(k)
+		m = model.(Model)
+	}
+	if len(m.marked) != 2 || m.mode != modeDetail || m.detailIssue.ID != "a-3" {
+		t.Fatalf("setup: marks=%d mode=%v detail=%q, want 2 marks and a-3 open", len(m.marked), m.mode, m.detailIssue.ID)
+	}
+	return m
+}
+
+// TestDetailClose_ClosesItsOwnIssueNotTheMarkedRows pins
+// would-you-kindly-u0sy: with rows marked in the list, `a` then `y` in
+// the detail view asked "close a-3?" and closed the marked a-1 and a-2.
+func TestDetailClose_ClosesItsOwnIssueNotTheMarkedRows(t *testing.T) {
+	s := &stubMutator{stubSource: stubSource{issues: sampleIssues()}}
+	m := markTwoThenOpenThird(t, applyMutatorFetched(New(s), s))
+
+	model, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	m = model.(Model)
+	if !strings.Contains(m.View(), "close a-3?") {
+		t.Fatalf("the prompt should name the detail issue; got:\n%s", m.View())
+	}
+	model, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	m = model.(Model)
+	if cmd == nil {
+		t.Fatal("confirmed close must return a write command")
+	}
+	wm, ok := cmd().(writeMsg)
+	if !ok || wm.action != "close" || wm.id != "a-3" {
+		t.Fatalf("want a single close of a-3; got %#v", wm)
+	}
+	if len(s.closed) != 1 || s.closed[0] != "a-3" {
+		t.Errorf("closed %v, want only the issue the prompt named (a-3)", s.closed)
+	}
+	if len(m.marked) != 2 {
+		t.Errorf("the marks belong to the list and must survive; %d left", len(m.marked))
+	}
+}
+
+// TestDetailDefer_DefersItsOwnIssueNotTheMarkedRows is the same defect
+// on the defer prompt, which beginDeferDetail documents as single-target.
+func TestDetailDefer_DefersItsOwnIssueNotTheMarkedRows(t *testing.T) {
+	s := &stubMutator{stubSource: stubSource{issues: sampleIssues()}}
+	m := markTwoThenOpenThird(t, applyMutatorFetched(New(s), s))
+
+	model, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	m = model.(Model)
+	for _, r := range "+1d" {
+		model, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = model.(Model)
+	}
+	model, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = model.(Model)
+	if cmd == nil {
+		t.Fatal("enter with a value should dispatch SetDefer")
+	}
+	wm, ok := cmd().(writeMsg)
+	if !ok || wm.action != "defer" || wm.id != "a-3" {
+		t.Fatalf("want a single defer of a-3; got %#v", wm)
+	}
+	if len(s.deferred) != 1 || s.deferred[0] != (labelOp{"a-3", "+1d"}) {
+		t.Errorf("deferred %+v, want only a-3", s.deferred)
+	}
+	if len(m.marked) != 2 {
+		t.Errorf("the marks belong to the list and must survive; %d left", len(m.marked))
+	}
+}
+
 func TestDetailClose_CancelReturnsToDetail(t *testing.T) {
 	s := &stubMutator{stubSource: stubSource{issues: sampleIssues()}}
 	m := enterDetailWithMutator(t, s)
