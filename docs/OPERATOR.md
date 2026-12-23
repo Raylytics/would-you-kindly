@@ -506,7 +506,8 @@ result.
 > trivially bypassable (`WYK_ALLOW_BD_CREATE=1` for creates,
 > `WYK_ALLOW_BD_CLAIM=1` for claims, a shell variable, a renamed binary,
 > a different tool). A claim that names its actor
-> (`bd --actor <name> update … --claim`) is let through. Don't rely on it to sandbox what an agent can do to your bd data.
+> (`bd --actor <name> update … --claim`) is let through, and so is
+> `bd create --help` (or `-h`), which files nothing. Don't rely on it to sandbox what an agent can do to your bd data.
 
 After `wyk init`, every commit whose message contains a
 `Closes:`, `Fixes:`, or `Resolves:` trailer (case-insensitive) auto-

@@ -65,6 +65,17 @@ func TestBDCreateGuard(t *testing.T) {
 		{"inline WYK_ALLOW_BD_CREATE=1 prefix allowed", `{"tool_name":"Bash","tool_input":{"command":"WYK_ALLOW_BD_CREATE=1 bd create --title x"}}`, 0},
 		{"inline export WYK_ALLOW_BD_CREATE=1 allowed", `{"tool_name":"Bash","tool_input":{"command":"export WYK_ALLOW_BD_CREATE=1; bd create --title x"}}`, 0},
 		{"WYK_ALLOW_BD_CREATE mentioned in a quoted string does not bypass", `{"tool_name":"Bash","tool_input":{"command":"echo \"WYK_ALLOW_BD_CREATE=1\"; bd create --title x"}}`, 2},
+		// Asking bd for help files nothing, and `wyk create -h` tells the
+		// reader to run exactly this (would-you-kindly-ga11).
+		{"bd create --help allowed", `{"tool_name":"Bash","tool_input":{"command":"bd create --help"}}`, 0},
+		{"bd create -h allowed", `{"tool_name":"Bash","tool_input":{"command":"bd create -h"}}`, 0},
+		{"bd create --help piped to a pager allowed", `{"tool_name":"Bash","tool_input":{"command":"bd create --help | grep -n stdin"}}`, 0},
+		{"help after other flags allowed", `{"tool_name":"Bash","tool_input":{"command":"cd x && bd create --type bug --help"}}`, 0},
+		{"help then a real create still blocks", `{"tool_name":"Bash","tool_input":{"command":"bd create --help; bd create -t x"}}`, 2},
+		{"real create then help still blocks", `{"tool_name":"Bash","tool_input":{"command":"bd create -t x && bd create --help"}}`, 2},
+		{"--help inside a quoted title still blocks", `{"tool_name":"Bash","tool_input":{"command":"bd create --title \"see --help\""}}`, 2},
+		{"--help after -- is a title and still blocks", `{"tool_name":"Bash","tool_input":{"command":"bd create -- --help"}}`, 2},
+		{"--helpful is not a help flag", `{"tool_name":"Bash","tool_input":{"command":"bd create --helpful"}}`, 2},
 		{"non-Bash tool allowed", `{"tool_name":"Edit","tool_input":{"command":"bd create x"}}`, 0},
 		{"malformed payload allowed", `not json`, 0},
 	}
