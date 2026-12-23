@@ -394,3 +394,46 @@ func TestSplit_RefetchKeepsEnrichedCommentThread(t *testing.T) {
 		t.Fatalf("the comment thread must survive the re-stage; comments=%+v", m.detailIssue.Comments)
 	}
 }
+
+// TestSplit_PaneClosePromptNamesItsIssueDespiteMarks: in the split layout
+// the prompt is drawn by the list's chrome, which counted the marked rows
+// whenever any were set. A close opened from the focused pane acts on
+// the pane's issue (would-you-kindly-u0sy), so the prompt must say so.
+func TestSplit_PaneClosePromptNamesItsIssueDespiteMarks(t *testing.T) {
+	s := &stubMutator{stubSource: stubSource{issues: manyIssues(6)}}
+	sized, _ := New(s).Update(tea.WindowSizeMsg{Width: 160, Height: 40})
+	m := applyMutatorFetched(sized.(Model), s)
+	for _, k := range []tea.KeyMsg{
+		{Type: tea.KeyRunes, Runes: []rune{'v'}},
+		{Type: tea.KeyRunes, Runes: []rune{'j'}},
+		{Type: tea.KeyRunes, Runes: []rune{'v'}},
+		{Type: tea.KeyRunes, Runes: []rune{'j'}},
+		{Type: tea.KeyEnter},
+		{Type: tea.KeyRunes, Runes: []rune{'a'}},
+	} {
+		model, _ := m.Update(k)
+		m = model.(Model)
+	}
+	if !m.splitView() || m.mode != modeConfirmClose || m.promptReturn != modeDetail || len(m.marked) != 2 {
+		t.Fatalf("setup: split=%v mode=%v ret=%v marks=%d", m.splitView(), m.mode, m.promptReturn, len(m.marked))
+	}
+	target := m.pendingTarget.ID
+	view := m.View()
+	if strings.Contains(view, "marked rows?") {
+		t.Errorf("the prompt must not count the marked rows for a close opened from the pane:\n%s", view)
+	}
+	if !strings.Contains(view, "close "+target+"?") {
+		t.Errorf("the prompt should name %s:\n%s", target, view)
+	}
+	model, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	m = model.(Model)
+	if cmd == nil {
+		t.Fatal("confirmed close must return a write command")
+	}
+	if wm, ok := cmd().(writeMsg); !ok || wm.id != target {
+		t.Errorf("want a single close of %s; got %#v", target, cmd())
+	}
+	if len(m.marked) != 2 {
+		t.Errorf("marks must survive; %d left", len(m.marked))
+	}
+}

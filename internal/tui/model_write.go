@@ -74,11 +74,21 @@ func (m Model) beginClose() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// promptActsOnMarks reports whether the open write prompt applies to the
+// marked rows. A prompt opened from the detail view (or the focused
+// pane) names one issue and acts on that issue alone, whatever is marked
+// in the list behind it: confirming "close C?" used to close the marked
+// A and B and leave C open (would-you-kindly-u0sy). Read it before the
+// handler resets promptReturn.
+func (m Model) promptActsOnMarks() bool {
+	return len(m.marked) > 0 && m.promptReturn != modeDetail
+}
+
 func (m Model) updateConfirmClose(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if msg.Type == tea.KeyCtrlC {
 		return m.quitNow()
 	}
-	bulk := len(m.marked) > 0
+	bulk := m.promptActsOnMarks()
 	target := m.pendingTarget
 	ret := m.promptReturn
 	fromDetail := ret == modeDetail
@@ -1478,8 +1488,10 @@ func (m Model) updateDefer(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.setStatus("defer cancelled (empty value)")
 			return m, flashClearCmd(m.statusGen)
 		}
-		// Bulk path: dispatch SetDefer across every marked row.
-		if len(m.marked) > 0 {
+		// Bulk path: dispatch SetDefer across every marked row. Not for a
+		// prompt opened from the detail view: that one defers its own
+		// issue and leaves the marks alone (promptActsOnMarks).
+		if len(m.marked) > 0 && !fromDetail {
 			targets := m.markedIssues()
 			m.marked = nil
 			return m, runBulkWrite("defer", targets, func(ctx context.Context, i beads.Issue) error {
