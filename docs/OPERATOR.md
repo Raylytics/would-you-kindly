@@ -523,6 +523,12 @@ bd-2`) is rejected wholesale — use two separate `Closes:` lines.
 This is deliberate; it avoids closing extras from prose like
 `Closes: bd-1 (we'll handle bd-2 next week)`.
 
+**A full ID, on the same line.** The reference has to be a whole bd ID
+(`<prefix>-<hash>`, so it contains a hyphen) on the keyword's own line.
+A bare word is not a trailer: a subject such as `Fixes CI` or a body
+line `fixes it` closes nothing, and neither does a short hash on its
+own (`Closes: ma5`).
+
 If the active `post-commit` hook already exists from another tool
 (e.g. `roborev`, `husky`, `pre-commit`), a bare `wyk init` leaves it
 alone, warns that auto-close won't run, and finishes the rest of the
