@@ -102,8 +102,55 @@ func runHook(args []string) int {
 // an arg like `echo "bd create"`, the `wyk create` wrapper, a hyphenated
 // subcommand like `bd create-template`, and the concatenation
 // `bd create"x"` (which is the token `createx`, a DIFFERENT subcommand,
-// not a quoted arg to `create`) are not.
-var bdCreateRE = regexp.MustCompile("(?:^|[\\n;&|(`])\\s*bd\\s+create(?:\\s|$|[;&|)`<>])")
+// not a quoted arg to `create`) are not. Group 1 is `bd create` itself.
+var bdCreateRE = regexp.MustCompile("(?:^|[\\n;&|(`])\\s*(bd\\s+create)(?:\\s|$|[;&|)`<>])")
+
+// bdCreateFiles reports whether the (redacted) command runs a `bd create`
+// that would file something. An invocation that asks for help files
+// nothing, and `wyk create -h` sends the reader to `bd create --help` for
+// the flag reference, so blocking it turned the guard against wyk's own
+// advice (would-you-kindly-ga11).
+//
+// Every invocation in the command is checked, as in bdClaimsAsBDActor:
+// the search restarts on the separator that ends a help invocation, so
+// `bd create --help; bd create -t x` is still caught.
+func bdCreateFiles(redacted string) bool {
+	for pos := 0; pos < len(redacted); {
+		m := bdCreateRE.FindStringSubmatchIndex(redacted[pos:])
+		if m == nil {
+			return false
+		}
+		inv := redacted[pos+m[3]:]
+		end := strings.IndexAny(inv, "\n;&|)`")
+		if end >= 0 {
+			inv = inv[:end]
+		}
+		if !asksForHelp(inv) {
+			return true
+		}
+		if end < 0 {
+			return false
+		}
+		pos += m[3] + end
+	}
+	return false
+}
+
+// asksForHelp reports whether the arguments of one invocation include a
+// help flag as a word of its own. Quoted text is already redacted, so a
+// title that says "--help" does not count; neither does anything after
+// `--`, which bd reads as positional.
+func asksForHelp(args string) bool {
+	for _, f := range strings.Fields(args) {
+		switch f {
+		case "--":
+			return false
+		case "--help", "-h":
+			return true
+		}
+	}
+	return false
+}
 
 // bdClaimRE matches a `bd … update … --claim` invocation at a command
 // position, with the same anchoring as bdCreateRE. Group 1 is the
@@ -401,7 +448,7 @@ func runHookBDCreateGuard(stdin io.Reader) int {
 	// Each guard has its own bypass: WYK_ALLOW_BD_CREATE is checked
 	// here, after the claim guard, so allowing raw creates does not
 	// also allow raw claims.
-	if os.Getenv("WYK_ALLOW_BD_CREATE") != "" || !bdCreateRE.MatchString(redacted) || allowBDCreateInlineRE.MatchString(redacted) {
+	if os.Getenv("WYK_ALLOW_BD_CREATE") != "" || !bdCreateFiles(redacted) || allowBDCreateInlineRE.MatchString(redacted) {
 		return 0
 	}
 	fmt.Fprintln(os.Stderr,
