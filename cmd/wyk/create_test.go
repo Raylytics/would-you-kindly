@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -258,7 +261,7 @@ func TestCreateWithLabels_AlwaysRunsBDSilent(t *testing.T) {
 		{"--title", "x"},
 	} {
 		f := &fakeCreator{out: "wyk-1"}
-		if _, err := createWithLabels(context.Background(), f, in, nil); err != nil {
+		if _, err := createWithLabels(context.Background(), f, nil, in, nil); err != nil {
 			t.Fatal(err)
 		}
 		n := 0
@@ -341,6 +344,10 @@ type fakeCreator struct {
 	failOn string // "id=label" stamp that AddLabel rejects
 	args   []string
 	stamps []string
+	// What the bd create call was given to read, and whether it was
+	// given anything at all.
+	stdin    string
+	gotStdin bool
 	// The re-read after a timeout: what ListCreatedSince returns, and the
 	// labels / window it was asked for.
 	created     []beads.Issue
@@ -350,8 +357,13 @@ type fakeCreator struct {
 	listedCalls int
 }
 
-func (f *fakeCreator) RawRun(_ context.Context, args []string) ([]byte, error) {
+func (f *fakeCreator) RawRunStdin(_ context.Context, stdin io.Reader, args []string) ([]byte, error) {
 	f.args = args
+	f.stdin, f.gotStdin = "", stdin != nil
+	if stdin != nil {
+		b, _ := io.ReadAll(stdin)
+		f.stdin = string(b)
+	}
 	return []byte(f.out), f.rawErr
 }
 
@@ -374,7 +386,7 @@ func (f *fakeCreator) AddLabel(_ context.Context, id, label string) error {
 // unlabelled), not as "nothing was filed".
 func TestCreateWithLabels_UnparseableOutput(t *testing.T) {
 	f := &fakeCreator{out: "✓ Created 2 issues from x.md:\n  wyk-a: one\n  wyk-b: two\n"}
-	created, err := createWithLabels(context.Background(), f, []string{"x"}, []string{"src:agent"})
+	created, err := createWithLabels(context.Background(), f, nil, []string{"x"}, []string{"src:agent"})
 	if created != "" || err == nil {
 		t.Fatalf("got (%q, %v), want empty ID and an error", created, err)
 	}
@@ -392,7 +404,7 @@ func TestCreateWithLabels_UnparseableOutput(t *testing.T) {
 // the created IDs still come back, and the error names the label and ID.
 func TestCreateWithLabels_PartialStampFailure(t *testing.T) {
 	f := &fakeCreator{out: `[{"id":"wyk-a"},{"id":"wyk-b"}]`, failOn: "wyk-b=src:agent"}
-	created, err := createWithLabels(context.Background(), f, []string{"-f", "x.md"}, []string{"src:agent"})
+	created, err := createWithLabels(context.Background(), f, nil, []string{"-f", "x.md"}, []string{"src:agent"})
 	if created != "wyk-a, wyk-b" {
 		t.Errorf("created = %q, want %q", created, "wyk-a, wyk-b")
 	}
@@ -448,7 +460,7 @@ func TestCreateWithLabels(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &fakeCreator{out: tc.out}
-			created, err := createWithLabels(context.Background(), f, tc.passthrough, []string{"src:agent", "", "session:s"})
+			created, err := createWithLabels(context.Background(), f, nil, tc.passthrough, []string{"src:agent", "", "session:s"})
 			if err != nil {
 				t.Fatalf("err = %v", err)
 			}
@@ -521,7 +533,7 @@ func TestCreateWithLabels_TimeoutButLandedReturnsID(t *testing.T) {
 		{ID: "wyk-other", Title: "Someone else's"},
 		{ID: "wyk-a", Title: "Fix the flaky test"},
 	}}
-	created, err := createWithLabels(context.Background(), f, []string{"--title=Fix the flaky test", "-p", "1"}, []string{"src:agent", "", "session:s"})
+	created, err := createWithLabels(context.Background(), f, nil, []string{"--title=Fix the flaky test", "-p", "1"}, []string{"src:agent", "", "session:s"})
 	var landed *errLandedAfterTimeout
 	if created != "wyk-a" || !errors.As(err, &landed) {
 		t.Fatalf("got (%q, %v), want wyk-a and a landed-after-timeout note", created, err)
@@ -542,7 +554,7 @@ func TestCreateWithLabels_TimeoutButLandedReturnsID(t *testing.T) {
 
 func TestCreateWithLabels_TimeoutNotLandedSaysRetryIsSafe(t *testing.T) {
 	f := &fakeCreator{rawErr: errBDCreateTimeout}
-	created, err := createWithLabels(context.Background(), f, []string{"T"}, []string{"src:agent"})
+	created, err := createWithLabels(context.Background(), f, nil, []string{"T"}, []string{"src:agent"})
 	if created != "" || err == nil || !strings.Contains(err.Error(), "retry is safe") {
 		t.Fatalf("got (%q, %v), want no ID and an error saying a retry is safe", created, err)
 	}
@@ -552,7 +564,7 @@ func TestCreateWithLabels_TimeoutNotLandedSaysRetryIsSafe(t *testing.T) {
 // re-read cannot tell, so it names them instead of guessing.
 func TestCreateWithLabels_TimeoutAmbiguousNamesCandidates(t *testing.T) {
 	f := &fakeCreator{rawErr: errBDCreateTimeout, created: []beads.Issue{{ID: "wyk-x", Title: "Other"}}}
-	created, err := createWithLabels(context.Background(), f, []string{"T"}, []string{"src:agent"})
+	created, err := createWithLabels(context.Background(), f, nil, []string{"T"}, []string{"src:agent"})
 	if created != "" || err == nil || !strings.Contains(err.Error(), "wyk-x") || !strings.Contains(err.Error(), "check before retrying") {
 		t.Fatalf("got (%q, %v), want no ID and an error naming wyk-x", created, err)
 	}
@@ -560,7 +572,7 @@ func TestCreateWithLabels_TimeoutAmbiguousNamesCandidates(t *testing.T) {
 
 func TestCreateWithLabels_TimeoutAndFailedReReadSaysItMayExist(t *testing.T) {
 	f := &fakeCreator{rawErr: errBDCreateTimeout, listErr: errors.New("also slow")}
-	_, err := createWithLabels(context.Background(), f, []string{"T"}, []string{"src:agent"})
+	_, err := createWithLabels(context.Background(), f, nil, []string{"T"}, []string{"src:agent"})
 	if err == nil || !strings.Contains(err.Error(), "may exist") || !strings.Contains(err.Error(), "also slow") {
 		t.Fatalf("err = %v, want it to say the issue may exist and why the re-read failed", err)
 	}
@@ -569,7 +581,7 @@ func TestCreateWithLabels_TimeoutAndFailedReReadSaysItMayExist(t *testing.T) {
 // A batch create cannot be re-read by title, so a timeout says so plainly.
 func TestCreateWithLabels_BatchTimeoutSaysCheckBeforeRetrying(t *testing.T) {
 	f := &fakeCreator{rawErr: errBDCreateTimeout}
-	_, err := createWithLabels(context.Background(), f, []string{"-f", "x.md"}, []string{"src:agent"})
+	_, err := createWithLabels(context.Background(), f, nil, []string{"-f", "x.md"}, []string{"src:agent"})
 	if err == nil || !strings.Contains(err.Error(), "check `bd list` before retrying") {
 		t.Fatalf("err = %v", err)
 	}
@@ -581,7 +593,7 @@ func TestCreateWithLabels_BatchTimeoutSaysCheckBeforeRetrying(t *testing.T) {
 // A non-timeout bd error is final: no re-read.
 func TestCreateWithLabels_OtherErrorsAreNotReRead(t *testing.T) {
 	f := &fakeCreator{rawErr: errors.New("bd create: invalid type")}
-	if _, err := createWithLabels(context.Background(), f, []string{"T"}, []string{"src:agent"}); err == nil || f.listedCalls != 0 {
+	if _, err := createWithLabels(context.Background(), f, nil, []string{"T"}, []string{"src:agent"}); err == nil || f.listedCalls != 0 {
 		t.Fatalf("err=%v listed=%d, want the error back and no re-read", err, f.listedCalls)
 	}
 }
@@ -613,5 +625,113 @@ func TestRunCreate_TimeoutButLandedExitsZero(t *testing.T) {
 	}
 	if !strings.Contains(out, "created wyk-a") || strings.Contains(out, "NOT fully stamped") {
 		t.Errorf("stdout = %q, want a clean created line", out)
+	}
+}
+
+// TestReadsStdin pins which forwarded arguments make wyk hand its stdin
+// to bd: the spellings `bd create --help` documents, and nothing else.
+func TestReadsStdin(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want bool
+	}{
+		{"plain create", []string{"Title", "-p", "1"}, false},
+		{"--stdin", []string{"Title", "--stdin"}, true},
+		{"--stdin=true", []string{"Title", "--stdin=true"}, true},
+		{"--stdin=false", []string{"Title", "--stdin=false"}, false},
+		{"--body-file -", []string{"Title", "--body-file", "-"}, true},
+		{"--body-file=-", []string{"Title", "--body-file=-"}, true},
+		{"--design-file -", []string{"Title", "--design-file", "-"}, true},
+		{"--design-file=-", []string{"Title", "--design-file=-"}, true},
+		{"--body-file with a path", []string{"Title", "--body-file", "body.md"}, false},
+		{"a title that is a dash", []string{"-"}, false},
+		{"a description that is a dash", []string{"Title", "-d", "-"}, false},
+	} {
+		if got := readsStdin(tc.args); got != tc.want {
+			t.Errorf("%s: readsStdin(%q) = %v, want %v", tc.name, tc.args, got, tc.want)
+		}
+	}
+}
+
+// TestCreateWithLabels_ForwardsStdin pins that the reader createWithLabels
+// is given reaches the bd create call, alongside wyk's own flags.
+func TestCreateWithLabels_ForwardsStdin(t *testing.T) {
+	f := &fakeCreator{out: "demo-abc\n"}
+	created, err := createWithLabels(context.Background(), f, strings.NewReader("the body"), []string{"T", "--stdin"}, []string{"src:agent"})
+	if err != nil || created != "demo-abc" {
+		t.Fatalf("created = %q, err = %v", created, err)
+	}
+	if f.stdin != "the body" {
+		t.Errorf("bd was given stdin %q, want %q", f.stdin, "the body")
+	}
+	if !reflect.DeepEqual(f.args, []string{"create", "T", "--stdin", "--silent", "--dolt-auto-commit=on", "--labels=src:agent"}) {
+		t.Errorf("args = %q", f.args)
+	}
+}
+
+// standInBD puts a `bd` on PATH that copies whatever it is given on stdin
+// to a file and prints an issue ID, and returns that file's path.
+func standInBD(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	got := filepath.Join(dir, "stdin.txt")
+	script := "#!/bin/sh\ncat > '" + got + "'\necho demo-abc\n"
+	if err := os.WriteFile(filepath.Join(dir, "bd"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return got
+}
+
+func withCreateStdin(t *testing.T, r io.Reader) {
+	t.Helper()
+	prev := createStdin
+	createStdin = r
+	t.Cleanup(func() { createStdin = prev })
+}
+
+// TestRealBDCreate_PipedTextReachesBD pins would-you-kindly-nlkt end to
+// end: `wyk create "T" --stdin <body` started bd with no stdin, so bd read
+// nothing and the issue was filed with an empty description, exit 0.
+func TestRealBDCreate_PipedTextReachesBD(t *testing.T) {
+	for _, args := range [][]string{
+		{"T", "--stdin"},
+		{"T", "--body-file", "-"},
+		{"T", "--body-file=-"},
+	} {
+		t.Run(strings.Join(args[1:], " "), func(t *testing.T) {
+			got := standInBD(t)
+			withCreateStdin(t, strings.NewReader("## Steps\n1. the piped body\n"))
+			id, err := realBDCreateWithLabels("", args, []string{"src:agent"})
+			if err != nil || id != "demo-abc" {
+				t.Fatalf("id = %q, err = %v", id, err)
+			}
+			b, err := os.ReadFile(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(b) != "## Steps\n1. the piped body\n" {
+				t.Errorf("bd read %q from stdin, want the piped text", b)
+			}
+		})
+	}
+}
+
+// TestRealBDCreate_LeavesStdinAloneUnlessAsked pins the other half: a
+// create whose arguments do not mention stdin must not consume wyk's
+// stdin (it may be a terminal, or the rest of a script) nor pass it on.
+func TestRealBDCreate_LeavesStdinAloneUnlessAsked(t *testing.T) {
+	got := standInBD(t)
+	in := strings.NewReader("not for bd")
+	withCreateStdin(t, in)
+	if id, err := realBDCreateWithLabels("", []string{"T", "-d", "inline"}, []string{"src:agent"}); err != nil || id != "demo-abc" {
+		t.Fatalf("id = %q, err = %v", id, err)
+	}
+	if b, _ := os.ReadFile(got); len(b) != 0 {
+		t.Errorf("bd read %q from stdin, want nothing", b)
+	}
+	if in.Len() != len("not for bd") {
+		t.Errorf("wyk consumed %d bytes of its stdin for a create that did not ask for it", len("not for bd")-in.Len())
 	}
 }
