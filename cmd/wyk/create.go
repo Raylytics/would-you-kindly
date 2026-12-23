@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -91,13 +93,61 @@ var runBDCreateWithLabels = realBDCreateWithLabels
 func realBDCreateWithLabels(dir string, passthrough []string, labels []string) (string, error) {
 	c := beads.NewClient()
 	c.Dir = dir
-	return createWithLabels(context.Background(), c, passthrough, labels)
+	stdin, err := stdinForCreate(passthrough)
+	if err != nil {
+		return "", err
+	}
+	return createWithLabels(context.Background(), c, stdin, passthrough, labels)
+}
+
+// createStdin is where `wyk create` reads text meant for bd; a var for tests.
+var createStdin io.Reader = os.Stdin
+
+// stdinForCreate returns what bd should read as its standard input: the
+// whole of wyk's own stdin when the forwarded arguments tell bd to read
+// it, nil otherwise. bd was started with no stdin at all, so
+// `wyk create "t" --stdin <body.md` filed the issue with an empty
+// description and said nothing (would-you-kindly-nlkt).
+//
+// The text is read here, before the bd call, so the time someone spends
+// typing or a slow pipe spends producing it does not count against the
+// bd timeout, and the window a timed-out create is re-read from opens
+// when bd starts.
+func stdinForCreate(passthrough []string) (io.Reader, error) {
+	if !readsStdin(passthrough) {
+		return nil, nil
+	}
+	body, err := io.ReadAll(createStdin)
+	if err != nil {
+		return nil, fmt.Errorf("read stdin: %w", err)
+	}
+	return bytes.NewReader(body), nil
+}
+
+// readsStdin reports whether the forwarded `bd create` arguments ask bd
+// to read its standard input: --stdin, or "-" as the file given to
+// --body-file or --design-file (`bd create --help`).
+func readsStdin(passthrough []string) bool {
+	if boolFlagOn(passthrough, "--stdin") {
+		return true
+	}
+	for i, a := range passthrough {
+		for _, name := range []string{"--body-file", "--design-file"} {
+			if a == name+"=-" {
+				return true
+			}
+			if a == name && i+1 < len(passthrough) && passthrough[i+1] == "-" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // bdCreator is the slice of beads.Client that createWithLabels needs, so
 // tests can assert the forwarded args and per-ID label stamps with a fake.
 type bdCreator interface {
-	RawRun(ctx context.Context, args []string) ([]byte, error)
+	RawRunStdin(ctx context.Context, stdin io.Reader, args []string) ([]byte, error)
 	AddLabel(ctx context.Context, id, label string) error
 	createdLister
 }
@@ -118,7 +168,9 @@ func createWindowStart() time.Time {
 	return createClock().Add(-2 * time.Second).Truncate(time.Second)
 }
 
-func createWithLabels(ctx context.Context, c bdCreator, passthrough []string, labels []string) (string, error) {
+// createWithLabels files the issue(s) with wyk's labels. stdin is what bd
+// reads as its standard input (nil for none; see stdinForCreate).
+func createWithLabels(ctx context.Context, c bdCreator, stdin io.Reader, passthrough []string, labels []string) (string, error) {
 	// Forward the user's args verbatim. --silent makes bd emit only the
 	// new ID on stdout (clean to capture); --dolt-auto-commit=on is the
 	// project's mandatory write flag. Add each only if absent so a user
@@ -157,7 +209,7 @@ func createWithLabels(ctx context.Context, c bdCreator, passthrough []string, la
 	}
 
 	since := createWindowStart()
-	out, err := c.RawRun(ctx, args)
+	out, err := c.RawRunStdin(ctx, stdin, args)
 	if err != nil {
 		if !errors.Is(err, beads.ErrTimedOut) {
 			return "", err

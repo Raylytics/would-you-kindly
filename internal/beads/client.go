@@ -527,6 +527,13 @@ func (c *Client) RawRun(ctx context.Context, args []string) ([]byte, error) {
 	return out, err
 }
 
+// RawRunStdin is RawRun with stdin handed to bd as its standard input,
+// for forwarded arguments that tell bd to read it (`--stdin`,
+// `--body-file -`). A nil stdin is RawRun: bd reads nothing.
+func (c *Client) RawRunStdin(ctx context.Context, stdin io.Reader, args []string) ([]byte, error) {
+	return c.run(ctx, stdin, args...)
+}
+
 // CreateOptions configures `bd create` invocations.
 type CreateOptions struct {
 	Title     string
