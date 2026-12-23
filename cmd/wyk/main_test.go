@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/raylytics/would-you-kindly/internal/beads"
 	"github.com/raylytics/would-you-kindly/internal/filter"
@@ -401,6 +402,106 @@ func TestRecordBDFailure_WritesSentinelRecord(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("error record missing %q; got: %s", want, got)
 		}
+	}
+}
+
+// failingBD writes a stand-in bd that prints stderrLine and exits 1 (or,
+// with hang, sleeps so the client's deadline fires), and returns a client
+// that runs it with the always-on error sink wired the way main wires it.
+func failingBD(t *testing.T, stderrLine string, hang bool) *beads.Client {
+	t.Helper()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	body := "#!/bin/sh\necho '" + stderrLine + "' >&2\nexit 1\n"
+	if hang {
+		body = "#!/bin/sh\nsleep 5\n"
+	}
+	bin := filepath.Join(t.TempDir(), "fake-bd")
+	if err := os.WriteFile(bin, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	prev := beads.ErrorSink
+	beads.ErrorSink = recordBDFailure
+	t.Cleanup(func() { beads.ErrorSink = prev })
+	c := beads.NewClient()
+	c.Binary = bin
+	return c
+}
+
+// TestRecordBDFailure_ErrorTextCarriesNoArgValues pins would-you-kindly-r4ng.
+// The log line redacted the argv column and then printed the error, and
+// every error beads.Client returns begins with the full argv, so each
+// value was written anyway (and `wyk bugreport` pastes this log). Driven
+// through a real client so the error has the shape production gives it.
+func TestRecordBDFailure_ErrorTextCarriesNoArgValues(t *testing.T) {
+	args := []string{"create", "--title=the private title", "-d", "private body text", "bare positional", "--priority", "1"}
+	secrets := []string{"the private title", "private body text", "bare positional"}
+
+	t.Run("failed call", func(t *testing.T) {
+		// bd's own stderr quotes one of the values back.
+		c := failingBD(t, "Error: no issue found matching the private title", false)
+		if _, err := c.RawRun(context.Background(), args); err == nil {
+			t.Fatal("stand-in bd exits 1; want an error")
+		}
+		assertErrorLogRedacted(t, secrets, "create --title=<redacted> -d <redacted> <redacted> --priority <redacted>", "Error: no issue found matching <redacted>")
+	})
+
+	t.Run("timed-out call", func(t *testing.T) {
+		c := failingBD(t, "", true)
+		c.Timeout = 50 * time.Millisecond
+		_, err := c.RawRun(context.Background(), args)
+		if !errors.Is(err, beads.ErrTimedOut) {
+			t.Fatalf("err = %v, want ErrTimedOut", err)
+		}
+		assertErrorLogRedacted(t, secrets, "create --title=<redacted> -d <redacted> <redacted> --priority <redacted>", "sentinel=timed-out", "timed out after")
+	})
+}
+
+// assertErrorLogRedacted reads the error log and fails if any secret
+// appears anywhere on it, or any want is missing.
+func assertErrorLogRedacted(t *testing.T, secrets []string, wants ...string) {
+	t.Helper()
+	b, err := os.ReadFile(errorLogPath())
+	if err != nil {
+		t.Fatalf("error log not written: %v", err)
+	}
+	got := string(b)
+	for _, s := range secrets {
+		if strings.Contains(got, s) {
+			t.Errorf("error log leaked %q:\n%s", s, got)
+		}
+	}
+	for _, w := range wants {
+		if !strings.Contains(got, w) {
+			t.Errorf("error log missing %q:\n%s", w, got)
+		}
+	}
+}
+
+// TestRedactBDErr covers the pieces the end-to-end test cannot reach: a
+// nil error, an empty argv, and short values that are left alone so bd's
+// own words survive.
+func TestRedactBDErr(t *testing.T) {
+	if got := redactBDErr(nil, []string{"list"}); got != "" {
+		t.Errorf("nil error = %q, want empty", got)
+	}
+	if got := redactBDErr(errors.New("boom"), nil); got != "boom" {
+		t.Errorf("empty argv = %q, want the message unchanged", got)
+	}
+	// "on" and "1" are values, but scrubbing them would shred
+	// "connection" and "127.0.0.1"; they are below minScrubLen.
+	err := errors.New("bd update x-1 --dolt-auto-commit=on --priority 1: connection to 127.0.0.1 refused")
+	got := redactBDErr(err, []string{"update", "x-1", "--dolt-auto-commit=on", "--priority", "1"})
+	want := "bd update <redacted> --dolt-auto-commit=<redacted> --priority <redacted>: connection to 127.0.0.1 refused"
+	if got != want {
+		t.Errorf("redactBDErr =\n  %q\nwant\n  %q", got, want)
+	}
+	// A value is scrubbed where bd quotes it back, not where it is part
+	// of a longer word in bd's own text.
+	err = errors.New(`bd show data: no issue matching "data" in the database`)
+	got = redactBDErr(err, []string{"show", "data"})
+	want = `bd show <redacted>: no issue matching "<redacted>" in the database`
+	if got != want {
+		t.Errorf("redactBDErr =\n  %q\nwant\n  %q", got, want)
 	}
 }
 
