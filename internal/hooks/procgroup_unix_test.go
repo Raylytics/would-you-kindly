@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -142,6 +143,75 @@ func TestShellRunner_BackgroundChildDoesNotHideFailure(t *testing.T) {
 	var xe *ExecError
 	if !errors.As(err, &xe) || xe.ExitCode != 3 {
 		t.Fatalf("err = %v, want the hook's own exit 3", err)
+	}
+}
+
+// A signal that arrives after the hook has exited 0, while Run still
+// waits out a stray child's pipe, reaches nothing: the hook is gone and
+// its answer is complete. That is still a success. It used to come back
+// as ErrInterrupted "(the hook and its children were killed)", which
+// dropped the ref the same way the WaitDelay error had.
+//
+// The script writes sh's own pid last, so the test can wait until Run
+// has reaped sh before it interrupts itself; a signal sent while sh is
+// still running is the other case (TestShellRunner_InterruptKillsGroup).
+func TestShellRunner_InterruptAfterHookExitKeepsResult(t *testing.T) {
+	// shellRunner's NotifyContext catches the signal while Run waits.
+	// This second registration only keeps the test binary alive should
+	// the signal land after shellRunner has already returned.
+	guard := make(chan os.Signal, 1)
+	signal.Notify(guard, os.Interrupt)
+	defer signal.Stop(guard)
+
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "child.pid")
+	shPidFile := filepath.Join(dir, "sh.pid")
+	t.Setenv("PIDFILE", pidFile)
+	t.Setenv("SHPIDFILE", shPidFile)
+	d := &Dispatcher{Config: Config{
+		Command: `cat >/dev/null; sleep 30 & echo $! > "$PIDFILE"; echo $$ > "$SHPIDFILE"; printf '{"ref":"X-1"}'`,
+	}}
+
+	type res struct {
+		ref   string
+		fired bool
+		err   error
+	}
+	done := make(chan res, 1)
+	go func() {
+		r, fired, err := d.Dispatch(context.Background(), samplePayload())
+		done <- res{r.Ref, fired, err}
+	}()
+
+	shPid := waitForPidFile(t, shPidFile)
+	if pid, ok := readPidFile(pidFile); ok {
+		t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	}
+	// Signal 0 fails once sh has exited and Run has reaped it.
+	deadline := time.Now().Add(5 * time.Second)
+	for syscall.Kill(shPid, 0) == nil {
+		if time.Now().After(deadline) {
+			t.Fatal("the hook's shell did not exit")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// Let Run get from reaping sh to waiting on the pipes; that wait
+	// lasts waitDelayAfterCancel, so this is well inside it.
+	time.Sleep(100 * time.Millisecond)
+	if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
+		t.Fatalf("self-SIGINT: %v", err)
+	}
+
+	select {
+	case r := <-done:
+		if r.err != nil || !r.fired {
+			t.Fatalf("fired=%v err=%v, want a fired hook and no error", r.fired, r.err)
+		}
+		if r.ref != "X-1" {
+			t.Errorf("ref = %q, want the ref the hook printed before it exited", r.ref)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Dispatch did not return")
 	}
 }
 
