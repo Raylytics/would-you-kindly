@@ -11,6 +11,10 @@
 # goreleaser output (snapshot/release builds)
 /dist/
 
+# Per-checkout tool caches: the Makefile points golangci-lint here so a
+# removed worktree cannot leave stale paths in a shared cache.
+/.cache/
+
 
 # Claude Code per-machine overrides and roborev's local state — both
 # are machine-local; the shared config is .claude/settings.json.
