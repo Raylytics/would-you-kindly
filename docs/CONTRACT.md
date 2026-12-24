@@ -213,6 +213,19 @@ and appends a note (`lease from <old> expired at <t>; taken over by
 <new>`), so the trail stays on the issue. A row still assigned to me
 whose lease lapsed is mine to resume; re-claiming it just renews.
 
+**One winner.** Every lease write ends in bd's atomic `--claim`, the
+one write bd will refuse. A takeover first releases the lapsed holder's
+claim *as that holder* (`bd --actor <old> update <id> --claim --status
+open --assignee ""`, which bd refuses once anyone else has claimed the
+issue) and then claims it; of several agents taking over the same lapsed
+lease, one gets it and the rest get exit 3 naming the winner. A renewal
+is a `--claim` too, so a holder whose lease was taken over is refused
+rather than stamped back on top of the new holder. bd's history
+therefore shows the release under the old holder's name; the note says
+who did it. What remains open: bd checks who holds an issue, not when
+the lease runs out, so a holder that renews between a taker's read and
+the taker's release still loses the lease to that taker.
+
 **What a reader does with a lease** — the rule every consumer (`wyk
 next`, the TUI's owner badge, the agent's own judgement) follows:
 
