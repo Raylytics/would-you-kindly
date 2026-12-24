@@ -97,6 +97,54 @@ func TestShellRunner_TimeoutKillsChildProcess(t *testing.T) {
 	assertProcessGone(t, pid)
 }
 
+// A hook that answers and exits 0 has succeeded even if it left a child
+// running with stdout still open (a notifier it backgrounded, say). Run
+// reports exec.ErrWaitDelay for that, which Dispatch passed on as "run
+// handoff hook: exec: WaitDelay expired before I/O complete": the ref was
+// dropped and `wyk handoff` exited 3 for a mirror that existed
+// (would-you-kindly-n81o).
+func TestShellRunner_BackgroundChildIsNotAFailure(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	t.Setenv("PIDFILE", pidFile)
+	d := &Dispatcher{Config: Config{
+		Command: `cat >/dev/null; sleep 30 & echo $! > "$PIDFILE"; printf '{"ref":"X-1"}'`,
+	}}
+	start := time.Now()
+	res, fired, err := d.Dispatch(context.Background(), samplePayload())
+	if pid, ok := readPidFile(pidFile); ok {
+		// The child is the hook's own business; the test just must not
+		// leave a 30-second sleep behind.
+		t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	}
+	if err != nil || !fired {
+		t.Fatalf("fired=%v err=%v, want a fired hook and no error", fired, err)
+	}
+	if res.Ref != "X-1" {
+		t.Errorf("ref = %q, want the ref the hook printed before it exited", res.Ref)
+	}
+	if elapsed := time.Since(start); elapsed > waitDelayAfterCancel+5*time.Second {
+		t.Errorf("took %s; the wait for a stray child's pipe is capped by WaitDelay", elapsed)
+	}
+}
+
+// A hook that FAILS with a child still holding the pipe is still a
+// failure: the success rule must not swallow a non-zero exit.
+func TestShellRunner_BackgroundChildDoesNotHideFailure(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	t.Setenv("PIDFILE", pidFile)
+	d := &Dispatcher{Config: Config{
+		Command: `cat >/dev/null; sleep 30 & echo $! > "$PIDFILE"; echo nope >&2; exit 3`,
+	}}
+	_, _, err := d.Dispatch(context.Background(), samplePayload())
+	if pid, ok := readPidFile(pidFile); ok {
+		t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	}
+	var xe *ExecError
+	if !errors.As(err, &xe) || xe.ExitCode != 3 {
+		t.Fatalf("err = %v, want the hook's own exit 3", err)
+	}
+}
+
 // readPidFile parses the child pid the hook script wrote, if it did.
 func readPidFile(path string) (int, bool) {
 	b, err := os.ReadFile(path)
