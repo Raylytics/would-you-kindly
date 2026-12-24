@@ -98,6 +98,39 @@ func TestReassign_ForcesAssigneeAndStatus(t *testing.T) {
 	}
 }
 
+// ReleaseHeldBy is a compare-and-set only because --claim runs as the
+// HOLDER: the actor must be the holder, never the caller.
+func TestReleaseHeldBy_ClaimsAsTheHolderAndReleasesInOneWrite(t *testing.T) {
+	r := &fakeRunner{}
+	c := newTestClient(r)
+	if err := c.ReleaseHeldBy(context.Background(), "x-1", "agent-a"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"--actor", "agent-a", "update", "x-1", "--claim", "--status", "open", "--assignee", "", "--dolt-auto-commit=on"}
+	if got := r.calls[0].args; !reflect.DeepEqual(got, want) {
+		t.Fatalf("argv=%q\nwant %q", got, want)
+	}
+}
+
+func TestIsClaimRefused(t *testing.T) {
+	for _, tc := range []struct {
+		msg  string
+		want bool
+	}{
+		{"bd update x-1: Error claiming x-1: issue already claimed by agent-b", true},
+		{"bd update x-1: Error claiming x-1: issue not claimable: status in_progress", true},
+		{"bd update x-1: Error claiming x-1: issue not claimable: status hooked", true},
+		{"bd update x-1: database is locked", false},
+	} {
+		if got := IsClaimRefused(errors.New(tc.msg)); got != tc.want {
+			t.Errorf("IsClaimRefused(%q) = %v, want %v", tc.msg, got, tc.want)
+		}
+	}
+	if IsClaimRefused(nil) {
+		t.Error("nil must not classify")
+	}
+}
+
 func TestSetMetadata_NoKeysIsNoop(t *testing.T) {
 	r := &fakeRunner{}
 	c := newTestClient(r)

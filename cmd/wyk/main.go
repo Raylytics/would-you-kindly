@@ -24,6 +24,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -496,9 +497,11 @@ const minScrubLen = 4
 // prefix is swapped for the redacted argv: that part is exact. bd's own
 // stderr, which is the detail, can also quote a value back ("no issue
 // found matching …"), so any value still standing as a whole word is
-// scrubbed, longest first: that part is best-effort (a value bd
-// truncated or re-cased is not recognised). The opt-in debug trace keeps
-// the unredacted call.
+// scrubbed, longest first, in its raw form and as JSON would escape it
+// (bd reports some errors as JSON). That part is best-effort: a value bd
+// truncated or re-cased is not recognised. bd's own verbs and enum
+// values are left alone (bdOwnWords). The opt-in debug trace keeps the
+// unredacted call.
 func redactBDErr(err error, args []string) string {
 	if err == nil {
 		return ""
@@ -511,8 +514,21 @@ func redactBDErr(err error, args []string) string {
 	sort.SliceStable(values, func(i, j int) bool { return len(values[i]) > len(values[j]) })
 	for _, v := range values {
 		msg = scrubWholeWord(msg, v)
+		if esc := jsonEscaped(v); esc != v {
+			msg = scrubWholeWord(msg, esc)
+		}
 	}
 	return msg
+}
+
+// jsonEscaped is s as it appears inside a JSON string: newlines, quotes,
+// backslashes and <, >, & escaped the way encoding/json writes them.
+func jsonEscaped(s string) string {
+	b, err := json.Marshal(s)
+	if err != nil || len(b) < 2 {
+		return s
+	}
+	return string(b[1 : len(b)-1])
 }
 
 // scrubWholeWord replaces each occurrence of v in s that is not part of
@@ -541,10 +557,32 @@ func scrubWholeWord(s, v string) string {
 
 func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
-// bdArgValues lists the user-supplied values in a bd argv — what
-// redactBDArgs replaces — that are long enough to scrub: every argument
-// after the verb that is not a flag name, and the value half of a
-// --flag=value spelling.
+// bdOwnWords are the verbs and enum values wyk passes to bd as arguments
+// of their own: a subcommand after a leading global flag ("update" in
+// `--actor X update …`), the second word of one ("list" in `dep list`),
+// a status, a type. bd's diagnostics are written in the same words, so
+// scrubbing them turned "failed to update issue" into "failed to
+// <redacted> issue" while hiding nothing: the argv prefix is already
+// replaced exactly, and none of these is anybody's text. Anything else,
+// a one-word title or search term included, is still scrubbed (roborev
+// #8943). Words shorter than minScrubLen need no entry.
+var bdOwnWords = map[string]bool{
+	"close": true, "comments": true, "config": true, "create": true,
+	"delete": true, "export": true, "label": true, "list": true,
+	"note": true, "query": true, "ready": true, "remove": true,
+	"reopen": true, "search": true, "show": true, "update": true,
+
+	"blocked": true, "closed": true, "deferred": true, "hooked": true,
+	"in_progress": true, "open": true,
+	"chore": true, "decision": true, "epic": true, "feature": true,
+	"task":  true,
+	"false": true, "true": true,
+}
+
+// bdArgValues lists the values in a bd argv that redactBDErr scrubs from
+// bd's own text: every argument after the first that is not a flag name,
+// and the value half of a --flag=value spelling, when it is long enough
+// and is not one of bd's own words (bdOwnWords).
 func bdArgValues(args []string) []string {
 	var out []string
 	for i, a := range args {
@@ -559,7 +597,7 @@ func bdArgValues(args []string) []string {
 			}
 			v = a[eq+1:]
 		}
-		if len(v) >= minScrubLen {
+		if len(v) >= minScrubLen && !bdOwnWords[v] {
 			out = append(out, v)
 		}
 	}
