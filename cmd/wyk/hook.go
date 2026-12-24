@@ -140,14 +140,25 @@ func bdCreateFiles(redacted string) bool {
 // help flag as a word of its own. Quoted text is already redacted, so a
 // title that says "--help" does not count; neither does anything after
 // `--`, which bd reads as positional.
+//
+// Nor does a help flag standing where another flag's value goes: in
+// `bd create --title --help` bd takes "--help" as the title and files
+// the issue. The guard has no table of which bd flags take a value, so
+// a help flag right after any flag written without "=" is not counted:
+// `bd create --silent --help` is redirected too, which costs a re-run
+// and files nothing (roborev #8962).
 func asksForHelp(args string) bool {
+	prev := ""
 	for _, f := range strings.Fields(args) {
 		switch f {
 		case "--":
 			return false
 		case "--help", "-h":
-			return true
+			if !strings.HasPrefix(prev, "-") || strings.Contains(prev, "=") {
+				return true
+			}
 		}
+		prev = f
 	}
 	return false
 }
