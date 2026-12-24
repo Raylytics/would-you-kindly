@@ -43,6 +43,19 @@ GOVULNCHECK_VERSION := v1.3.0
 GO_MOD_TOOLCHAIN := go$(shell sed -n 's/^go \([0-9][0-9.]*\).*/\1/p' go.mod)
 export GOTOOLCHAIN ?= $(GO_MOD_TOOLCHAIN)
 
+# Each checkout keeps its own golangci-lint cache. The linter's default
+# cache is one per user, keyed by package content, and the findings it
+# stores hold absolute file paths. A second checkout with the same tree
+# reuses the entry, so once the checkout that linted the tree first is
+# gone (removing a worktree is enough) the linter cannot read the source
+# line, misses its //nolint comment, and reports the finding under the old
+# path. `make check` on main failed that way after a branch was gated in
+# a worktree, merged, and the worktree removed (would-you-kindly-gnu5).
+# Under the checkout the cache goes away with it; the Go build cache, the
+# expensive part, stays shared. `?=` keeps an explicit GOLANGCI_LINT_CACHE
+# from the environment.
+export GOLANGCI_LINT_CACHE ?= $(CURDIR)/.cache/golangci-lint
+
 # Regenerate the markdown snapshots under docs/generated/. Build a
 # fresh binary into /tmp so this target works from a dirty tree
 # without polluting ./bin or relying on `go run` per call (which
