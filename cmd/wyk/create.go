@@ -126,13 +126,15 @@ func stdinForCreate(passthrough []string) (io.Reader, error) {
 
 // readsStdin reports whether the forwarded `bd create` arguments ask bd
 // to read its standard input: --stdin, or "-" as the file given to
-// --body-file or --design-file (`bd create --help`).
+// --body-file or --design-file (`bd create --help`), or to
+// --description-file, an alias of --body-file that bd 1.0.4 accepts
+// without listing it (roborev #8958).
 func readsStdin(passthrough []string) bool {
 	if boolFlagOn(passthrough, "--stdin") {
 		return true
 	}
 	for i, a := range passthrough {
-		for _, name := range []string{"--body-file", "--design-file"} {
+		for _, name := range []string{"--body-file", "--description-file", "--design-file"} {
 			if a == name+"=-" {
 				return true
 			}

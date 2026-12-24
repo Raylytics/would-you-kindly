@@ -76,6 +76,11 @@ func TestBDCreateGuard(t *testing.T) {
 		{"--help inside a quoted title still blocks", `{"tool_name":"Bash","tool_input":{"command":"bd create --title \"see --help\""}}`, 2},
 		{"--help after -- is a title and still blocks", `{"tool_name":"Bash","tool_input":{"command":"bd create -- --help"}}`, 2},
 		{"--helpful is not a help flag", `{"tool_name":"Bash","tool_input":{"command":"bd create --helpful"}}`, 2},
+		// A help flag where another flag's value goes is that flag's value:
+		// bd files an issue titled "--help" (roborev #8962).
+		{"--help as the value of --title still blocks", `{"tool_name":"Bash","tool_input":{"command":"bd create --title --help"}}`, 2},
+		{"-h as the value of -t still blocks", `{"tool_name":"Bash","tool_input":{"command":"bd create -t -h"}}`, 2},
+		{"--help after a --flag=value is help", `{"tool_name":"Bash","tool_input":{"command":"bd create --type=bug --help"}}`, 0},
 		{"non-Bash tool allowed", `{"tool_name":"Edit","tool_input":{"command":"bd create x"}}`, 0},
 		{"malformed payload allowed", `not json`, 0},
 	}

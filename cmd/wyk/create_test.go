@@ -642,6 +642,8 @@ func TestReadsStdin(t *testing.T) {
 		{"--stdin=false", []string{"Title", "--stdin=false"}, false},
 		{"--body-file -", []string{"Title", "--body-file", "-"}, true},
 		{"--body-file=-", []string{"Title", "--body-file=-"}, true},
+		{"--description-file -", []string{"Title", "--description-file", "-"}, true},
+		{"--description-file=-", []string{"Title", "--description-file=-"}, true},
 		{"--design-file -", []string{"Title", "--design-file", "-"}, true},
 		{"--design-file=-", []string{"Title", "--design-file=-"}, true},
 		{"--body-file with a path", []string{"Title", "--body-file", "body.md"}, false},
