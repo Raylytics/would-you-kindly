@@ -325,6 +325,15 @@ func claimIssue(ctx context.Context, c claimClient, id string, o claimOpts) (cla
 // and in_progress with the assignee wiped by another agent's late clear
 // (see claimUnleased). A re-read tells those from a lost race, and only
 // they fall back to the metadata-only write.
+//
+// What the claim cannot see is a RELEASE between the caller's read and
+// this write. bd accepts --claim on an open, unassigned issue, so a
+// holder whose issue went back to the pool in that window (`wyk release
+// -force`, `bd update --status open`) takes it back and is told
+// "renewed", where the metadata-only write left the issue open. bd has
+// no write that is conditional on status, so the window stays, one
+// read-to-write gap wide. A closed issue is not claimable, so a renewal
+// never reopens one.
 func renewLease(ctx context.Context, c claimClient, id, me string, stamp beads.Metadata, now time.Time, ttl time.Duration) (timedOut bool, err error) {
 	err = c.Claim(ctx, id, me, stamp)
 	if err == nil {

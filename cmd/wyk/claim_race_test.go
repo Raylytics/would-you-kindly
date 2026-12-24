@@ -25,21 +25,24 @@ import (
 //   - every other write is unconditional.
 //
 // before, when set, runs ahead of the caller's n-th write (1-based) and
-// may change the issue: that is the other agent.
+// may change the issue: that is the other agent. fail, when set, makes
+// the n-th write return that error without landing: bd itself failing.
 type bdModel struct {
 	issue  beads.Issue
 	writes int
 	before map[int]func(*bdModel)
+	fail   map[int]error
 	notes  []string
 	log    []string
 }
 
-func (m *bdModel) write(name string) {
+func (m *bdModel) write(name string) error {
 	m.writes++
 	if f := m.before[m.writes]; f != nil {
 		f(m)
 	}
 	m.log = append(m.log, name)
+	return m.fail[m.writes]
 }
 
 func (m *bdModel) claimCheck(actor string) error {
@@ -69,7 +72,9 @@ func (m *bdModel) setMeta(meta beads.Metadata) {
 func (m *bdModel) Show(context.Context, string) (beads.Issue, error) { return m.issue, nil }
 
 func (m *bdModel) Claim(_ context.Context, _, actor string, meta beads.Metadata) error {
-	m.write("claim:" + actor)
+	if err := m.write("claim:" + actor); err != nil {
+		return err
+	}
 	if err := m.claimCheck(actor); err != nil {
 		return err
 	}
@@ -79,7 +84,9 @@ func (m *bdModel) Claim(_ context.Context, _, actor string, meta beads.Metadata)
 }
 
 func (m *bdModel) ReleaseHeldBy(_ context.Context, _, holder string) error {
-	m.write("release-held-by:" + holder)
+	if err := m.write("release-held-by:" + holder); err != nil {
+		return err
+	}
 	if err := m.claimCheck(holder); err != nil {
 		return err
 	}
@@ -88,20 +95,26 @@ func (m *bdModel) ReleaseHeldBy(_ context.Context, _, holder string) error {
 }
 
 func (m *bdModel) Reassign(_ context.Context, _, actor string, meta beads.Metadata) error {
-	m.write("reassign:" + actor)
+	if err := m.write("reassign:" + actor); err != nil {
+		return err
+	}
 	m.issue.Assignee, m.issue.Status = actor, "in_progress"
 	m.setMeta(meta)
 	return nil
 }
 
 func (m *bdModel) SetMetadata(_ context.Context, _ string, meta beads.Metadata) error {
-	m.write("setmeta")
+	if err := m.write("setmeta"); err != nil {
+		return err
+	}
 	m.setMeta(meta)
 	return nil
 }
 
 func (m *bdModel) Release(_ context.Context, _, _ string, keys []string) error {
-	m.write("release")
+	if err := m.write("release"); err != nil {
+		return err
+	}
 	m.issue.Assignee, m.issue.Status = "", "open"
 	for _, k := range keys {
 		delete(m.issue.Metadata, k)
@@ -110,7 +123,9 @@ func (m *bdModel) Release(_ context.Context, _, _ string, keys []string) error {
 }
 
 func (m *bdModel) SetAssignee(_ context.Context, _ string, who string) error {
-	m.write("assign:" + who)
+	if err := m.write("assign:" + who); err != nil {
+		return err
+	}
 	m.issue.Assignee = who
 	return nil
 }
@@ -281,6 +296,120 @@ func TestTakeover_UnnamedHolderIsReReadAfterTheReassign(t *testing.T) {
 	if len(m.notes) != 0 {
 		t.Errorf("a lost takeover must leave no note; got %q", m.notes)
 	}
+}
+
+// The failure paths of the two-write takeover. In each of them the
+// caller must not be told "took over" and must leave no note, and the
+// error has to say where the issue was left.
+
+// bd timed out on the release and a re-read shows the lapsed holder
+// still has the issue: nothing happened, and the caller is told a retry
+// is safe.
+func TestTakeover_ReleaseTimedOutWithoutLanding(t *testing.T) {
+	m := &bdModel{issue: lapsedBy("holder-a"), fail: map[int]error{1: errBDUpdateTimeout}}
+	out, err := claimIssue(context.Background(), m, "x-1", optsFor("taker-b"))
+	if err == nil || !errors.Is(err, beads.ErrTimedOut) || !strings.Contains(err.Error(), "retry is safe") {
+		t.Fatalf("err = %v, want the timeout with a retry-is-safe hint", err)
+	}
+	assertNotTakenOver(t, m, out)
+	if m.issue.Status != "in_progress" || m.issue.Assignee != "holder-a" {
+		t.Errorf("issue is status=%s assignee=%q; a release that did not land leaves it with holder-a", m.issue.Status, m.issue.Assignee)
+	}
+	if strings.Join(m.log, " ") != "release-held-by:holder-a" {
+		t.Errorf("writes = %v, want the release alone", m.log)
+	}
+}
+
+// The release landed and the claim then failed for a reason that is not
+// another agent (bd's database was locked, say). The lapsed holder's
+// claim is gone and nobody has the issue. This state did not exist when
+// a takeover was one write, so the error has to name it.
+func TestTakeover_ClaimFailsAfterTheRelease(t *testing.T) {
+	locked := errors.New("bd update x-1: database is locked")
+	m := &bdModel{issue: lapsedBy("holder-a"), fail: map[int]error{2: locked}}
+	out, err := claimIssue(context.Background(), m, "x-1", optsFor("taker-b"))
+	if err == nil || !errors.Is(err, locked) {
+		t.Fatalf("err = %v, want bd's own error passed on", err)
+	}
+	for _, want := range []string{"released x-1 from holder-a", "nobody holds it now", "wyk claim x-1"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %q, want it to contain %q", err, want)
+		}
+	}
+	var held *errHeldByOther
+	if errors.As(err, &held) {
+		t.Errorf("err = %v reads as held by another agent; nobody holds the issue", err)
+	}
+	assertNotTakenOver(t, m, out)
+	if m.issue.Status != "open" || m.issue.Assignee != "" {
+		t.Errorf("issue is status=%s assignee=%q; the model should have left it open and unassigned", m.issue.Status, m.issue.Assignee)
+	}
+}
+
+// The same, and the re-read that would say whether the claim landed
+// fails as well: the caller is sent to look before retrying.
+func TestTakeover_ClaimFailsAndSoDoesTheReRead(t *testing.T) {
+	m := &bdModel{issue: lapsedBy("holder-a"), fail: map[int]error{2: errBDUpdateTimeout}}
+	blind := &failingShow{bdModel: m, from: 1, err: errors.New("bd show x-1: timed out")}
+	out, err := claimIssue(context.Background(), blind, "x-1", optsFor("taker-b"))
+	if err == nil || !errors.Is(err, beads.ErrTimedOut) {
+		t.Fatalf("err = %v, want the claim's own error passed on", err)
+	}
+	for _, want := range []string{"released from holder-a", "also failed", "check `bd show x-1`"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %q, want it to contain %q", err, want)
+		}
+	}
+	assertNotTakenOver(t, m, out)
+}
+
+// A renewal goes through --claim, and bd will not claim a closed issue
+// (checked against bd 1.0.4: "issue not claimable: status closed"). So
+// a holder whose issue was closed between its read and its write is
+// refused, and the issue stays closed.
+func TestRenew_NeverReopensAClosedIssue(t *testing.T) {
+	m := &bdModel{issue: beads.Issue{ID: "x-1", Status: "in_progress", Assignee: "holder-a", Metadata: beads.Metadata{
+		lease.KeyOwner: "holder-a", lease.KeyUntil: stampAt(claimNow.Add(10 * time.Minute))}}}
+	m.before = map[int]func(*bdModel){1: func(m *bdModel) { m.issue.Status = "closed" }}
+	out, err := claimIssue(context.Background(), m, "x-1", optsFor("holder-a"))
+	if err == nil || out.Action == actionRenewed {
+		t.Fatalf("out=%+v err=%v, want the renewal refused", out, err)
+	}
+	if m.issue.Status != "closed" {
+		t.Errorf("status = %s, want the issue left closed", m.issue.Status)
+	}
+	if strings.Join(m.log, " ") != "claim:holder-a" {
+		t.Errorf("writes = %v, want the refused claim and nothing after it", m.log)
+	}
+}
+
+// assertNotTakenOver fails if a takeover that did not complete reported
+// itself as one or left the trail note.
+func assertNotTakenOver(t *testing.T, m *bdModel, out claimOutcome) {
+	t.Helper()
+	if out.Action == actionTookOver {
+		t.Errorf("outcome says took-over for a takeover that did not complete: %+v", out)
+	}
+	if len(m.notes) != 0 {
+		t.Errorf("a takeover that did not complete must leave no note; got %q", m.notes)
+	}
+}
+
+// failingShow makes the caller's Show number from+1 and every later one
+// fail: bd too slow or broken to answer the re-read.
+type failingShow struct {
+	*bdModel
+	shows int
+	from  int
+	err   error
+}
+
+func (f *failingShow) Show(ctx context.Context, id string) (beads.Issue, error) {
+	f.shows++
+	if f.shows > f.from {
+		return beads.Issue{}, f.err
+	}
+	return f.bdModel.Show(ctx, id)
 }
 
 // racingShow lets another writer act just before the caller's Show

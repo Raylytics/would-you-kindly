@@ -213,18 +213,34 @@ and appends a note (`lease from <old> expired at <t>; taken over by
 <new>`), so the trail stays on the issue. A row still assigned to me
 whose lease lapsed is mine to resume; re-claiming it just renews.
 
-**One winner.** Every lease write ends in bd's atomic `--claim`, the
-one write bd will refuse. A takeover first releases the lapsed holder's
-claim *as that holder* (`bd --actor <old> update <id> --claim --status
-open --assignee ""`, which bd refuses once anyone else has claimed the
-issue) and then claims it; of several agents taking over the same lapsed
-lease, one gets it and the rest get exit 3 naming the winner. A renewal
-is a `--claim` too, so a holder whose lease was taken over is refused
-rather than stamped back on top of the new holder. bd's history
-therefore shows the release under the old holder's name; the note says
-who did it. What remains open: bd checks who holds an issue, not when
-the lease runs out, so a holder that renews between a taker's read and
-the taker's release still loses the lease to that taker.
+**One winner.** Wherever bd allows it, a lease write ends in bd's atomic
+`--claim`, the one write bd will refuse. A takeover first releases the
+lapsed holder's claim *as that holder* (`bd --actor <old> update <id>
+--claim --status open --assignee ""`, which bd refuses once anyone else
+has claimed the issue) and then claims it; of several agents taking over
+the same lapsed lease, one gets it and the rest get exit 3 naming the
+winner. A renewal is a `--claim` too, so a holder whose lease was taken
+over is refused rather than stamped back on top of the new holder. bd's
+history therefore shows the release under the old holder's name; the
+note says who did it.
+
+What remains open, because bd checks who holds an issue and nothing
+else:
+
+- **A renewal during a takeover.** bd does not look at when the lease
+  runs out, so a holder that renews between a taker's read and the
+  taker's release still loses the lease to that taker.
+- **A renewal during a release.** bd accepts `--claim` on an open,
+  unassigned issue, so a holder whose issue is returned to the pool
+  between its read and its write takes it back and is told "renewed".
+  A closed issue is not claimable; a renewal never reopens one.
+- **Holders bd cannot name.** bd refuses `--claim` on an in-progress
+  issue with no assignee and on a `hooked` one. A takeover there is
+  still an unconditional reassign, followed by a re-read that tells a
+  caller whose stamp was overwritten; a taker whose re-read comes
+  before a second taker's write is still told it took over, and so is
+  the second. A renewal of the caller's own issue in those two states
+  is still a metadata-only write.
 
 **What a reader does with a lease** — the rule every consumer (`wyk
 next`, the TUI's owner badge, the agent's own judgement) follows:

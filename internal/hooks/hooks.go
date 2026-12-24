@@ -377,9 +377,6 @@ func shellRunner(ctx context.Context, command string, stdin []byte, env []string
 	isolateProcessGroup(cmd)
 	cmd.WaitDelay = waitDelayAfterCancel
 	err := cmd.Run()
-	if err != nil && sigCtx.Err() != nil && ctx.Err() == nil {
-		return out.Bytes(), errb.Bytes(), fmt.Errorf("%w (the hook and its children were killed)", ErrInterrupted)
-	}
 	// WaitDelay also fires when nothing was cancelled: the hook exited,
 	// but a child it left running still holds stdout or stderr open, and
 	// Run then reports exec.ErrWaitDelay for a command that succeeded.
@@ -387,8 +384,17 @@ func shellRunner(ctx context.Context, command string, stdin []byte, env []string
 	// sh exited), so this is a success. Treating it as a failure threw
 	// away the ref of a mirror that had been created and told the caller
 	// to replay the event (would-you-kindly-n81o).
+	//
+	// This comes before the interrupt check on purpose. A signal that
+	// arrives during that wait kills nothing, since the hook has already
+	// exited, so its answer stands; reporting ErrInterrupted there would
+	// drop the same ref. A hook killed by the signal did not exit 0 and
+	// does not get here.
 	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
-		err = nil
+		return out.Bytes(), errb.Bytes(), nil
+	}
+	if err != nil && sigCtx.Err() != nil && ctx.Err() == nil {
+		return out.Bytes(), errb.Bytes(), fmt.Errorf("%w (the hook and its children were killed)", ErrInterrupted)
 	}
 	return out.Bytes(), errb.Bytes(), err
 }
