@@ -840,12 +840,41 @@ func IsAlreadyClaimed(err error) bool {
 		strings.Contains(err.Error(), "already claimed by"))
 }
 
+// IsClaimRefused reports whether err is bd DECLINING a --claim, as
+// opposed to failing to run: either someone else holds the issue
+// (IsAlreadyClaimed), or its status is one --claim does not accept. bd
+// 1.0.4 phrases the latter "Error claiming <id>: issue not claimable:
+// status <s>", which is what an in_progress issue with no assignee and a
+// `hooked` issue get, even from their own holder.
+func IsClaimRefused(err error) bool {
+	return IsAlreadyClaimed(err) || (err != nil && strings.Contains(err.Error(), "issue not claimable"))
+}
+
+// ReleaseHeldBy returns an issue to the pool on behalf of holder, and
+// only while holder still holds it: `bd --actor <holder> update <id>
+// --claim --status open --assignee ""`. bd evaluates --claim first, as
+// the holder, and applies the rest of the same write only if that
+// passes. So the write is refused ("already claimed by <other>") once
+// anyone else has claimed the issue, and applied (open, unassigned)
+// while holder still has it, or when it is already unheld.
+//
+// It is the first half of a lease takeover. bd has no other conditional
+// write, and Reassign has no condition at all, so racing takers all
+// "won" (would-you-kindly-n63r). Releasing the previous holder's claim by
+// compare-and-set leaves the issue for Claim, which is atomic, to decide
+// between them. Checked against bd 1.0.4; the lease metadata is left for
+// the Claim that follows to overwrite.
+func (c *Client) ReleaseHeldBy(ctx context.Context, id, holder string) error {
+	_, err := c.run(ctx, nil, "--actor", holder, "update", id, "--claim", "--status", "open", "--assignee", "", autoCommitFlag)
+	return err
+}
+
 // Reassign forces an issue onto actor — `bd update <id> --assignee
 // <actor> --status in_progress [--set-metadata …]` — bypassing --claim's
-// contention check. It is the lease TAKEOVER path: the caller has
-// already established that the previous holder's lease expired, so the
-// refusal Claim would produce is exactly what must be overridden. Never
-// call it on a live lease.
+// contention check. It is the lease TAKEOVER path of last resort, for a
+// holder bd cannot name (no assignee) or a status --claim refuses: the
+// write is unconditional, so the caller must re-read afterwards. Prefer
+// ReleaseHeldBy followed by Claim.
 func (c *Client) Reassign(ctx context.Context, id, actor string, meta Metadata) error {
 	args := []string{"--actor", actor, "update", id, "--assignee", actor, "--status", "in_progress"}
 	args = append(args, metadataArgs(meta)...)

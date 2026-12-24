@@ -174,6 +174,7 @@ var currentBranch = func(dir string) string {
 type claimClient interface {
 	Show(ctx context.Context, id string) (beads.Issue, error)
 	Claim(ctx context.Context, id, actor string, meta beads.Metadata) error
+	ReleaseHeldBy(ctx context.Context, id, holder string) error
 	Reassign(ctx context.Context, id, actor string, meta beads.Metadata) error
 	SetMetadata(ctx context.Context, id string, meta beads.Metadata) error
 	Release(ctx context.Context, id, actor string, unsetKeys []string) error
@@ -237,12 +238,17 @@ type claimOpts struct {
 // claimIssue is the lease state machine for one issue:
 //
 //   - no lease            → bd --claim (atomic; a concurrent claimer loses)
-//   - mine (live or lapsed) → renew (metadata-only write, status untouched)
+//   - mine (live or lapsed) → renew: bd --claim again, which bd accepts
+//     only from the current holder (renewLease)
 //   - live, someone else  → refuse (errHeldByOther) unless force
-//   - expired             → take over: force assignee + stamp, and leave a
-//     note naming the lapsed holder so the trail is visible on the issue
+//   - expired             → take over: drop the lapsed holder's claim
+//     while they still hold it, then bd --claim (takeOver), and leave a
+//     note naming them so the trail is visible on the issue
 //
 // The stamp written is the same in every branch: owner, now+ttl, branch.
+// Every branch ends in bd's --claim wherever bd allows it, because that
+// is the only write bd will refuse: an unconditional write after a read
+// let two agents both be told the issue was theirs (would-you-kindly-n63r).
 func claimIssue(ctx context.Context, c claimClient, id string, o claimOpts) (claimOutcome, error) {
 	i, err := c.Show(ctx, id)
 	if err != nil {
@@ -271,15 +277,14 @@ func claimIssue(ctx context.Context, c claimClient, id string, o claimOpts) (cla
 
 	switch {
 	case l.State != lease.None && l.Owner == o.me:
-		// Mine — live, or lapsed with nobody having taken it since. Either
-		// way the assignee is still me, so re-stamping IS the resume; going
-		// through the takeover path would note "taken over by me from me".
-		if err := c.SetMetadata(ctx, id, stamp); err != nil {
-			if err = confirmLanded(ctx, c, id, err, func(cur beads.Issue) bool { return stampLanded(cur, stamp, "") }); err != nil {
-				return out, err
-			}
-			out.BDTimedOut = true
+		// Mine — live, or lapsed with nobody having taken it since as far
+		// as this read shows. Re-stamping IS the resume; going through the
+		// takeover path would note "taken over by me from me".
+		timedOut, err := renewLease(ctx, c, id, o.me, stamp, o.now, o.ttl)
+		if err != nil {
+			return out, err
 		}
+		out.BDTimedOut = timedOut
 		out.Action = actionRenewed
 		return out, nil
 	case l.State == lease.Live && !o.force:
@@ -287,15 +292,13 @@ func claimIssue(ctx context.Context, c claimClient, id string, o claimOpts) (cla
 	case o.renew:
 		return out, fmt.Errorf("%s is not held by %s (lease %s); run `wyk claim %s` to claim it", id, o.me, l.State, id)
 	case l.State == lease.Live && o.force, l.State == lease.Expired:
-		// Takeover. bd's --claim would refuse (assignee is someone else),
-		// so force the assignee; the note keeps the previous holder on the
-		// record since the metadata is about to be overwritten.
-		if err := c.Reassign(ctx, id, o.me, stamp); err != nil {
-			if err = confirmLanded(ctx, c, id, err, func(cur beads.Issue) bool { return stampLanded(cur, stamp, o.me) }); err != nil {
-				return out, err
-			}
-			out.BDTimedOut = true
+		// Takeover. The note keeps the previous holder on the record since
+		// the metadata has just been overwritten.
+		timedOut, err := takeOver(ctx, c, i, o, stamp)
+		if err != nil {
+			return out, err
 		}
+		out.BDTimedOut = timedOut
 		out.Action = actionTookOver
 		out.Previous = l.Owner
 		note := takeoverNote(l, o.me, o.now)
@@ -308,6 +311,136 @@ func claimIssue(ctx context.Context, c claimClient, id string, o claimOpts) (cla
 	default:
 		return claimUnleased(ctx, c, i, o, stamp, out)
 	}
+}
+
+// renewLease re-stamps a lease the caller read as its own. It goes
+// through bd's --claim, which bd accepts from the current holder and
+// refuses from anyone else, so a renewal that lost a race to a takeover
+// is REFUSED. The metadata-only write this replaces had no condition: a
+// lapsed holder's renewal landed on top of the taker's stamp and left the
+// issue assigned to one identity and leased to another, renewed by
+// neither (would-you-kindly-n63r).
+//
+// bd also refuses --claim for two states that are still mine: `hooked`,
+// and in_progress with the assignee wiped by another agent's late clear
+// (see claimUnleased). A re-read tells those from a lost race, and only
+// they fall back to the metadata-only write.
+func renewLease(ctx context.Context, c claimClient, id, me string, stamp beads.Metadata, now time.Time, ttl time.Duration) (timedOut bool, err error) {
+	err = c.Claim(ctx, id, me, stamp)
+	if err == nil {
+		return false, nil
+	}
+	if !beads.IsClaimRefused(err) {
+		if err = confirmLanded(ctx, c, id, err, func(cur beads.Issue) bool { return stampLanded(cur, stamp, "") }); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	cur, rerr := c.Show(ctx, id)
+	if rerr != nil {
+		return false, fmt.Errorf("%w; re-reading %s to see who holds it also failed (%v)", err, id, rerr)
+	}
+	l := lease.Of(cur, now, ttl)
+	if l.State == lease.None || l.Owner != me || (cur.Assignee != "" && cur.Assignee != me) {
+		return false, lostTo(cur, l, me, now, err)
+	}
+	if err := c.SetMetadata(ctx, id, stamp); err != nil {
+		if err = confirmLanded(ctx, c, id, err, func(cur beads.Issue) bool { return stampLanded(cur, stamp, "") }); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+// takeOver moves an expired (or, with -force, a live) lease from its
+// holder to o.me, and reports whether a bd call timed out on the way.
+//
+// Where bd names the holder, it is two writes that bd can each refuse:
+// ReleaseHeldBy drops the holder's claim only while they still have it,
+// then Claim takes the now-free issue atomically. Racing takers all pass
+// the first write and exactly one passes the second; a taker that reads
+// the lapsed lease after someone else's takeover is refused at the first.
+// Between the two writes the issue is open and unassigned, so a third
+// agent's ordinary claim may win it: the same outcome, a single holder.
+//
+// What this cannot see is a holder who RENEWED between this caller's read
+// and its first write: bd checks who holds the issue, not the expiry, so
+// a lease renewed in that window is still taken. The window is the one
+// read-to-write gap, as before.
+//
+// When bd cannot name the holder (no assignee) or will not --claim the
+// status (hooked), the old unconditional Reassign is all there is. It is
+// followed by a re-read, so a caller whose stamp was overwritten by a
+// racing writer is told so.
+func takeOver(ctx context.Context, c claimClient, i beads.Issue, o claimOpts, stamp beads.Metadata) (timedOut bool, err error) {
+	id := i.ID
+	holder := i.Assignee
+	if i.Status != "in_progress" || holder == "" || holder == o.me {
+		if err := c.Reassign(ctx, id, o.me, stamp); err != nil {
+			if err = confirmLanded(ctx, c, id, err, func(cur beads.Issue) bool { return stampLanded(cur, stamp, o.me) }); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
+		cur, err := c.Show(ctx, id)
+		if err != nil {
+			return false, fmt.Errorf("took over %s but could not re-read it to confirm: %w", id, err)
+		}
+		if !stampLanded(cur, stamp, o.me) {
+			return false, lostTo(cur, lease.Of(cur, o.now, o.ttl), o.me, o.now, errors.New("another writer's claim landed on top of this one"))
+		}
+		return false, nil
+	}
+
+	if err := c.ReleaseHeldBy(ctx, id, holder); err != nil {
+		if !errors.Is(err, beads.ErrTimedOut) && !beads.IsClaimRefused(err) {
+			return false, err // bd failed outright; nothing was decided
+		}
+		cur, rerr := c.Show(ctx, id)
+		if rerr != nil {
+			return false, fmt.Errorf("%w; re-reading %s to see who holds it also failed (%v) — check `bd show %s` before retrying", err, id, rerr, id)
+		}
+		switch {
+		case errors.Is(err, beads.ErrTimedOut) && cur.Status == "open" && cur.Assignee == "":
+			timedOut = true // bd was only slow: the release is there
+		case errors.Is(err, beads.ErrTimedOut) && cur.Status == i.Status && cur.Assignee == holder:
+			return false, fmt.Errorf("%w; a re-read shows the write did not land, so a retry is safe", err)
+		default:
+			return false, lostTo(cur, lease.Of(cur, o.now, o.ttl), o.me, o.now, err)
+		}
+	}
+	if err := c.Claim(ctx, id, o.me, stamp); err != nil {
+		cur, rerr := c.Show(ctx, id)
+		if rerr != nil {
+			return false, fmt.Errorf("%w; %s was released from %s, and re-reading it to see whether the claim landed also failed (%v) — check `bd show %s` before retrying", err, id, sanitize.Inline(holder), rerr, id)
+		}
+		if errors.Is(err, beads.ErrTimedOut) && stampLanded(cur, stamp, o.me) {
+			return true, nil
+		}
+		if cur.Status == "open" && cur.Assignee == "" {
+			return false, fmt.Errorf("released %s from %s, but claiming it then failed, so nobody holds it now; run `wyk claim %s` again: %w", id, sanitize.Inline(holder), id, err)
+		}
+		return false, lostTo(cur, lease.Of(cur, o.now, o.ttl), o.me, o.now, err)
+	}
+	return timedOut, nil
+}
+
+// lostTo turns "bd would not let me have it" into the error the caller
+// reports, from a fresh read cur and its lease l. Someone else holding
+// the issue is errHeldByOther (exit 3, pick something else), naming the
+// identity bd has it assigned to when the lease metadata still says me.
+// Anything else is the issue having changed under the caller.
+func lostTo(cur beads.Issue, l lease.Lease, me string, now time.Time, cause error) error {
+	if l.State != lease.None && l.Owner != me {
+		return &errHeldByOther{id: cur.ID, l: l, now: now}
+	}
+	if l.State != lease.None && cur.Assignee != "" && cur.Assignee != me {
+		l.Owner = cur.Assignee
+		return &errHeldByOther{id: cur.ID, l: l, now: now}
+	}
+	return fmt.Errorf("%s changed while it was being claimed (now status %s, assigned to %s); not claimed: %w",
+		cur.ID, cur.Status, orUnrecorded(cur.Assignee), cause)
 }
 
 // claimUnleased claims an issue nobody holds a lease on. The usual case
@@ -600,7 +733,7 @@ func renewHeld(ctx context.Context, subs []inboxSub, me string, ttl, renewBelow 
 			if branch == "" {
 				branch = currentBranch(s.client.Dir)
 			}
-			if err := renewOne(ctx, s.client, is.ID, lease.Stamp(me, now.Add(ttl), branch)); err != nil {
+			if err := renewOne(ctx, s.client, is.ID, me, lease.Stamp(me, now.Add(ttl), branch), now, ttl); err != nil {
 				results[i].err = errors.Join(results[i].err, fmt.Errorf("%s: %w", is.ID, err))
 				continue
 			}
@@ -616,12 +749,14 @@ func renewHeld(ctx context.Context, subs []inboxSub, me string, ttl, renewBelow 
 	return renewed, errs
 }
 
-// renewOne re-stamps one held lease for renewHeld. A write that timed out
-// is re-read, as claimIssue's renew is: if the stamp landed, the lease was
-// renewed (roborev #8517).
-func renewOne(ctx context.Context, c claimClient, id string, stamp beads.Metadata) error {
-	err := c.SetMetadata(ctx, id, stamp)
-	return confirmLanded(ctx, c, id, err, func(cur beads.Issue) bool { return stampLanded(cur, stamp, "") })
+// renewOne re-stamps one held lease for renewHeld, the same way
+// claimIssue renews: through bd's --claim, so a lease someone else took
+// over in the meantime is not stamped back (renewLease). A write that
+// timed out is re-read; if the stamp landed, the lease was renewed
+// (roborev #8517).
+func renewOne(ctx context.Context, c claimClient, id, me string, stamp beads.Metadata, now time.Time, ttl time.Duration) error {
+	_, err := renewLease(ctx, c, id, me, stamp, now, ttl)
+	return err
 }
 
 // locateIssue finds the workspace that owns id. An explicit dir wins.

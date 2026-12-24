@@ -61,6 +61,10 @@ func (f *fakeClaimClient) Claim(_ context.Context, _, actor string, meta beads.M
 	}
 	return f.claimErr
 }
+func (f *fakeClaimClient) ReleaseHeldBy(_ context.Context, _, holder string) error {
+	f.calls = append(f.calls, "release-held-by:"+holder)
+	return f.apply(f.writeErr, func(i *beads.Issue) { i.Assignee, i.Status = "", "open" })
+}
 func (f *fakeClaimClient) Reassign(_ context.Context, _, actor string, meta beads.Metadata) error {
 	f.calls = append(f.calls, "reassign:"+actor)
 	f.meta = meta
@@ -119,8 +123,8 @@ func TestClaimIssue_MineRenewsWithoutTouchingStatus(t *testing.T) {
 	if err != nil || out.Action != actionRenewed {
 		t.Fatalf("out=%+v err=%v", out, err)
 	}
-	if strings.Join(f.calls, " ") != "show setmeta" {
-		t.Fatalf("calls=%v, want a metadata-only renewal", f.calls)
+	if strings.Join(f.calls, " ") != "show claim:claude-a" {
+		t.Fatalf("calls=%v, want the renewal to go through bd's --claim and nothing else", f.calls)
 	}
 }
 
@@ -147,8 +151,8 @@ func TestClaimIssue_ExpiredLeaseIsTakenOverWithNote(t *testing.T) {
 	if err != nil || out.Action != actionTookOver || out.Previous != "codex-1" {
 		t.Fatalf("out=%+v err=%v", out, err)
 	}
-	if strings.Join(f.calls, " ") != "show reassign:claude-a note" {
-		t.Fatalf("calls=%v, want a forced reassign then a note", f.calls)
+	if strings.Join(f.calls, " ") != "show release-held-by:codex-1 claim:claude-a note" {
+		t.Fatalf("calls=%v, want the holder's claim released as the holder, then an atomic claim, then a note", f.calls)
 	}
 	if !strings.Contains(f.noteText, "codex-1") || !strings.Contains(f.noteText, "expired") || !strings.Contains(f.noteText, "claude-a") {
 		t.Fatalf("note=%q should name both parties and the lapse", f.noteText)
@@ -342,7 +346,7 @@ func TestClaimIssue_MyOwnLapsedLeaseRenewsNotTakesOver(t *testing.T) {
 	if err != nil || out.Action != actionRenewed {
 		t.Fatalf("out=%+v err=%v, want a renewal", out, err)
 	}
-	if strings.Join(f.calls, " ") != "show setmeta" {
+	if strings.Join(f.calls, " ") != "show claim:claude-a" {
 		t.Fatalf("calls=%v, want no takeover note", f.calls)
 	}
 }
@@ -757,7 +761,7 @@ func TestClaimIssue_TimedOutClaimAndFailedReReadSaysCheck(t *testing.T) {
 
 func TestClaimIssue_TimedOutRenewThatLandedSucceeds(t *testing.T) {
 	f := &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "in_progress", Assignee: "claude-a", Metadata: beads.Metadata{
-		lease.KeyOwner: "claude-a", lease.KeyUntil: stampAt(claimNow.Add(10 * time.Minute))}}, writeErr: errBDUpdateTimeout, land: true}
+		lease.KeyOwner: "claude-a", lease.KeyUntil: stampAt(claimNow.Add(10 * time.Minute))}}, claimErr: errBDUpdateTimeout, land: true}
 	out, err := claimIssue(context.Background(), f, "x-1", baseOpts())
 	if err != nil || out.Action != actionRenewed || !out.BDTimedOut {
 		t.Fatalf("out=%+v err=%v, want a renewal flagged bd_timed_out", out, err)
@@ -766,7 +770,7 @@ func TestClaimIssue_TimedOutRenewThatLandedSucceeds(t *testing.T) {
 
 func TestClaimIssue_TimedOutRenewThatDidNotLandFails(t *testing.T) {
 	f := &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "in_progress", Assignee: "claude-a", Metadata: beads.Metadata{
-		lease.KeyOwner: "claude-a", lease.KeyUntil: stampAt(claimNow.Add(10 * time.Minute))}}, writeErr: errBDUpdateTimeout}
+		lease.KeyOwner: "claude-a", lease.KeyUntil: stampAt(claimNow.Add(10 * time.Minute))}}, claimErr: errBDUpdateTimeout}
 	if _, err := claimIssue(context.Background(), f, "x-1", baseOpts()); err == nil || !strings.Contains(err.Error(), "did not land") {
 		t.Fatalf("err = %v, want did-not-land", err)
 	}
@@ -797,11 +801,11 @@ func TestReleaseIssue_TimedOutReleaseThatLandedSucceeds(t *testing.T) {
 // re-read.
 func TestClaimIssue_NonTimeoutWriteErrorIsNotReRead(t *testing.T) {
 	f := &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "in_progress", Assignee: "claude-a", Metadata: beads.Metadata{
-		lease.KeyOwner: "claude-a", lease.KeyUntil: stampAt(claimNow.Add(10 * time.Minute))}}, writeErr: errors.New("bd: database locked")}
+		lease.KeyOwner: "claude-a", lease.KeyUntil: stampAt(claimNow.Add(10 * time.Minute))}}, claimErr: errors.New("bd: database locked")}
 	if _, err := claimIssue(context.Background(), f, "x-1", baseOpts()); err == nil || strings.Contains(err.Error(), "re-read") {
 		t.Fatalf("err = %v, want the bd error unannotated", err)
 	}
-	if strings.Join(f.calls, " ") != "show setmeta" {
+	if strings.Join(f.calls, " ") != "show claim:claude-a" {
 		t.Fatalf("calls = %v, want no re-read", f.calls)
 	}
 }
@@ -811,16 +815,17 @@ func TestClaimIssue_NonTimeoutWriteErrorIsNotReRead(t *testing.T) {
 // not a failure (roborev #8517); one that did not land still fails.
 func TestRenewOne_TimedOutStampThatLandedSucceeds(t *testing.T) {
 	stamp := lease.Stamp("claude-a", claimNow.Add(2*time.Hour), "main")
-	f := &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "in_progress", Assignee: "claude-a"}, writeErr: errBDUpdateTimeout, land: true}
-	if err := renewOne(context.Background(), f, "x-1", stamp); err != nil {
+	f := &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "in_progress", Assignee: "claude-a"}, claimErr: errBDUpdateTimeout, land: true}
+	if err := renewOne(context.Background(), f, "x-1", "claude-a", stamp, claimNow, 2*time.Hour); err != nil {
 		t.Fatalf("err = %v, want the landed renewal reported as done", err)
 	}
 }
 
 func TestRenewOne_TimedOutStampThatDidNotLandFails(t *testing.T) {
 	stamp := lease.Stamp("claude-a", claimNow.Add(2*time.Hour), "main")
-	f := &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "in_progress", Assignee: "claude-a"}, writeErr: errBDUpdateTimeout}
-	if err := renewOne(context.Background(), f, "x-1", stamp); err == nil {
-		t.Fatal("a renewal bd never committed must still fail")
+	f := &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "in_progress", Assignee: "claude-a"}, claimErr: errBDUpdateTimeout}
+	err := renewOne(context.Background(), f, "x-1", "claude-a", stamp, claimNow, 2*time.Hour)
+	if err == nil || !strings.Contains(err.Error(), "did not land") {
+		t.Fatalf("err = %v; a renewal bd never committed must still fail, as did-not-land", err)
 	}
 }
