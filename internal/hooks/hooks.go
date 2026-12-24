@@ -380,12 +380,24 @@ func shellRunner(ctx context.Context, command string, stdin []byte, env []string
 	if err != nil && sigCtx.Err() != nil && ctx.Err() == nil {
 		return out.Bytes(), errb.Bytes(), fmt.Errorf("%w (the hook and its children were killed)", ErrInterrupted)
 	}
+	// WaitDelay also fires when nothing was cancelled: the hook exited,
+	// but a child it left running still holds stdout or stderr open, and
+	// Run then reports exec.ErrWaitDelay for a command that succeeded.
+	// The hook's own answer is complete by then (it was written before
+	// sh exited), so this is a success. Treating it as a failure threw
+	// away the ref of a mirror that had been created and told the caller
+	// to replay the event (would-you-kindly-n81o).
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
+		err = nil
+	}
 	return out.Bytes(), errb.Bytes(), err
 }
 
 // waitDelayAfterCancel bounds how long Run may block on the hook's pipes
 // after the context is cancelled (exec.Cmd.WaitDelay). Short: by then the
 // process group has been killed and anything still writing is a stray.
+// The same delay applies after the hook exits on its own while a child
+// it backgrounded keeps a pipe open; shellRunner counts that as success.
 const waitDelayAfterCancel = 2 * time.Second
 
 // ClassifyRunbook returns RunbookTask when the runbook carries a
