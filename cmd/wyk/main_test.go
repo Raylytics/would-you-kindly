@@ -413,7 +413,10 @@ func failingBD(t *testing.T, stderrLine string, hang bool) *beads.Client {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	body := "#!/bin/sh\necho '" + stderrLine + "' >&2\nexit 1\n"
 	if hang {
-		body = "#!/bin/sh\nsleep 5\n"
+		// exec, so the process the deadline kills is the one holding the
+		// pipes: a shell that forks `sleep` leaves it running, and the
+		// call then waits out the whole sleep (roborev #8943).
+		body = "#!/bin/sh\nexec sleep 5\n"
 	}
 	bin := filepath.Join(t.TempDir(), "fake-bd")
 	if err := os.WriteFile(bin, []byte(body), 0o755); err != nil {
@@ -502,6 +505,32 @@ func TestRedactBDErr(t *testing.T) {
 	want = `bd show <redacted>: no issue matching "<redacted>" in the database`
 	if got != want {
 		t.Errorf("redactBDErr =\n  %q\nwant\n  %q", got, want)
+	}
+	// bd's diagnostics use the same words as the verbs and enum values
+	// wyk passes: those stay readable. The id and the actor do not
+	// (roborev #8943).
+	for _, tc := range []struct {
+		args      []string
+		msg, want string
+	}{
+		{[]string{"dep", "list", "wyk-abcd"}, "bd dep list wyk-abcd: failed to list deps for wyk-abcd",
+			"bd dep <redacted> <redacted>: failed to list deps for <redacted>"},
+		// A one-word search term is somebody's text, not bd's.
+		{[]string{"search", "acme"}, "bd search acme: failed to search: no match for acme",
+			"bd search <redacted>: failed to search: no match for <redacted>"},
+		{[]string{"--actor", "claude-a1", "update", "wyk-abcd", "--status", "open"}, "bd --actor claude-a1 update wyk-abcd --status open: failed to update issue: cannot open database",
+			"bd --actor <redacted> <redacted> <redacted> --status <redacted>: failed to update issue: cannot open database"},
+	} {
+		if got := redactBDErr(errors.New(tc.msg), tc.args); got != tc.want {
+			t.Errorf("redactBDErr =\n  %q\nwant\n  %q", got, tc.want)
+		}
+	}
+	// bd reports some errors as JSON, which escapes what it quotes back.
+	body := "line one\nR&D \"plan\""
+	err = errors.New(`bd create --title=T1 -d ` + body + `: {"error":"invalid description: line one\nR\u0026D \"plan\""}`)
+	got = redactBDErr(err, []string{"create", "--title=T1", "-d", body})
+	if strings.Contains(got, "line one") || strings.Contains(got, "plan") {
+		t.Errorf("a JSON-escaped value survived: %q", got)
 	}
 }
 
