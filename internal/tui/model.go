@@ -1722,6 +1722,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			prev := m.detailVP.YOffset
 			m.detailVP.SetContent(m.renderDetailBody(m.detailIssue))
 			m.detailVP.SetYOffset(prev)
+		} else if m.detailShown() && msg.err != nil && msg.id == m.detailIssue.ID {
+			// The fetch for the issue on screen failed (bd show timed
+			// out or did not parse). The view keeps the slim list row,
+			// which has no notes and no comment thread; say so, or it
+			// reads as "this issue has no comments". Not auto-cleared,
+			// like other failure banners.
+			m.setStatus("could not load the full issue (notes and comments may be missing): " + friendlyError(msg.err))
 		}
 		return m, nil
 
@@ -1835,6 +1842,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case modeFilter:
 			return m.updateFilter(msg)
 		case modeDetail:
+			// As in the list (the default below): the next keypress
+			// clears the banner, now that this view paints it.
+			m.status = ""
 			return m.updateDetail(msg)
 		case modeConfirmClose:
 			return m.updateConfirmClose(msg)
@@ -1918,7 +1928,7 @@ func (m Model) openCursorRow() (tea.Model, tea.Cmd) {
 		target := m.detailIssue
 		return m, tea.Batch(depsCmd, func() tea.Msg {
 			full, err := d.Detail(context.Background(), target)
-			return detailMsg{issue: full, err: err}
+			return detailMsg{id: target.ID, issue: full, err: err}
 		})
 	}
 	return m, depsCmd
