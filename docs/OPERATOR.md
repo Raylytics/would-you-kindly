@@ -262,11 +262,16 @@ to see the `CHANGELOG.md` section it will commit). The script lands the
 `chore(release): vX.Y.Z` commit through a pull request with squash
 auto-merge armed — the `main` ruleset accepts nothing else — waits for
 CI to merge it, then pushes the signed `vX.Y.Z` tag at the merge commit.
-The `release` workflow runs on the tag: it first proves the
+The `release` workflow runs on the tag. Before it reads any secret it
+checks that the tag is an annotated, verified signed tag on a commit
+that is on `main`, and stops if not (a tag pushed by hand on some other
+commit, or unsigned, publishes nothing). It then proves the
 `HOMEBREW_TAP_GITHUB_TOKEN` secret can read and push to the tap repo,
-then goreleaser builds the archives, creates the GitHub release with the
-`CHANGELOG.md` section as its notes, and commits the updated cask to
-`raylytics/homebrew-wyk`.
+and goreleaser (pinned to an exact version) builds the archives, creates
+the GitHub release with the `CHANGELOG.md` section as its notes, and
+commits the updated cask to `raylytics/homebrew-wyk`. Last, it publishes
+build provenance for the archives and `checksums.txt`; check a download
+with `gh attestation verify <archive> --repo raylytics/would-you-kindly`.
 
 The macOS legs of `ci` run only on pushes to `main`, and GitHub's macOS
 runner queue sometimes cancels one after about 15 minutes before it runs
