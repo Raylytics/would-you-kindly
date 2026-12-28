@@ -291,11 +291,12 @@ The staging database password is due for rotation.
 2. Rotate the entry 'staging-postgres'.
 3. Update Heroku config: heroku config:set …
 
-## Why a human
-The vault and the Heroku account need your sign-in.
+## Why this needs you (please confirm this is accurate)
+The vault and the Heroku account need your sign-in; I have neither.
 
-## Unblocks
-Staging deploys keep working after the old password expires.
+## What unblocks me when this returns
+A note on this issue saying the password is rotated. I then re-run the
+staging deploy to confirm it still connects.
 EOF
 ```
 
@@ -477,8 +478,7 @@ agent can't resume from.
 ### File a human-flagged task (agent)
 
 ```bash
-bd create "Configure production OAuth client" \
-  --description="$(cat <<'EOF'
+wyk handoff -create "Configure production OAuth client" -priority 1 <<'EOF'
 ## Summary
 
 Create a production Google OAuth client in the Cloud Console and drop
@@ -508,10 +508,11 @@ The client ID in a `bd note` on this issue. With that ID I can
 update the config file at `config/oauth.ts` and verify the auth
 flow. The secret stays in 1Password — I don't need it.
 EOF
-)" \
-  --labels=human,src:agent \
-  --priority=1
 ```
+
+`wyk handoff -create` runs `bd create` with `src:agent`, checks the
+runbook has the required sections, then adds `human`. An agent does not
+call `bd create` itself: the guard hook `wyk init` installs blocks it.
 
 ### File a human-flagged question (agent)
 
