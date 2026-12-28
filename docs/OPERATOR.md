@@ -451,9 +451,21 @@ blocks while already continuing from a Stop hook, so it can't loop).
 It fails open: any bd hiccup just allows the stop. Dedup state lives in
 `$XDG_STATE_HOME/wyk/agent-nudge/<session>.json`.
 
+To keep the per-turn cost flat as the registry grows, the hook looks in
+the workspace the session is in on every turn, and across every
+registered repo on the session's first turn and then at most every 5
+minutes. Work bounced back in another repo is still reported, up to 5
+minutes later. (Doing the registry-wide work every turn started dozens
+of bd processes per turn per session; with many sessions open, bd calls
+timed out.)
+
 The same hook is the lease heartbeat: on every turn it renews the
-leases the agent's identity holds, so a working session keeps its
-claims and an abandoned one loses them one TTL later.
+leases the agent's identity holds in the workspace the session is in,
+and every quarter TTL (30 minutes at the default) those it holds in any
+other registered repo, so a working session keeps its claims and an
+abandoned one loses them one TTL later. A renewal that fails is
+reported once per repo per session, as a warning that does not block
+the stop; `wyk claim -renew` retries it.
 
 ### Claude Code skills
 

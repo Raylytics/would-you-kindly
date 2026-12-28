@@ -283,9 +283,19 @@ operation at the CLI:
 
 ```bash
 cat <<EOF | wyk handoff wyk-42
+## Summary
+The staging database password is due for rotation.
+
+## Steps
 1. Open 1Password vault 'Engineering / Staging'.
 2. Rotate the entry 'staging-postgres'.
 3. Update Heroku config: heroku config:set …
+
+## Why a human
+The vault and the Heroku account need your sign-in.
+
+## Unblocks
+Staging deploys keep working after the old password expires.
 EOF
 ```
 
@@ -370,7 +380,7 @@ bd 1.0.4's seven built-in statuses, with the convention for picking each:
 | `open`        | Actionable now. The default for newly-filed issues.                      |
 | `in_progress` | Someone has claimed it — `wyk claim` (a lease with an expiry, v4) or `bd update --claim`. Both set this AND assign. |
 | `hooked`      | Attached to an agent's hook — bd's own in-flight marker for hook-driven agent work. Treat like `in_progress` belonging to someone else; excluded from `bd ready` and the wyk inbox. |
-| `blocked`     | Waiting on another tracked bd issue. Pair with `--add-dependency <id>`. |
+| `blocked`     | Waiting on another tracked bd issue. Record it with `bd dep add <id> <blocker-id> --dolt-auto-commit=on`. |
 | `deferred`    | Waiting on a subsystem that hasn't stabilised yet (WIP UI, redesigned API, polish that depends on an unfinished feature). Hidden from `bd ready` and the TUI's `ready` preset. |
 | `pinned`      | Persistent — stays open indefinitely (standing instructions, recurring checklists). Never a queue entry; `bd close` requires `--force` on it. |
 | `closed`      | Done. Post-commit hook auto-closes from `Closes:`/`Fixes:`/`Resolves:` trailers. |
@@ -379,8 +389,8 @@ Default to **open**. Reach for **deferred** instead of holding-open
 when the blocker is "the rest of the project hasn't caught up yet" —
 holding-open implies someone should do this now and clutters the
 ready view. Reach for **blocked** when the blocker IS another
-tracked issue (use `--add-dependency` so the unblock-on-close chain
-works). Reach for **the `human` label + handoff** only when a
+tracked issue (use `bd dep add <id> <blocker-id>` so the
+unblock-on-close chain works). Reach for **the `human` label + handoff** only when a
 human is genuinely required to do the remaining work.
 
 A common failure mode: filing a task for screenshots / docs /
