@@ -129,3 +129,34 @@ func TestInit_WorktreeHooksPathInMainCheckoutIsNotStale(t *testing.T) {
 		t.Error("init from the worktree should install the hook in the shared hooks dir")
 	}
 }
+
+// `wyk init` in a linked worktree registers the main checkout (the
+// owner's decision on would-you-kindly-grn9): one registry entry per bd
+// database, and no `bd init` beside the real workspace.
+func TestInit_WorktreeRegistersMainCheckout(t *testing.T) {
+	for _, ownBeads := range []bool{false, true} {
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		main, wt := mkRepoWithWorktree(t, ownBeads)
+
+		// A dry run runs no bd: it says what a real run would do.
+		preview := captureStdout(t, func() {
+			if code := runInitIn(t, wt, "-dry-run", "-skip-hook", "-skip-claude-md"); code != 0 {
+				t.Fatalf("ownBeads=%v: dry-run exit = %d", ownBeads, code)
+			}
+		})
+		if strings.Contains(preview, "would run `bd init`") {
+			t.Errorf("ownBeads=%v: init must not run `bd init` in a worktree whose main checkout has the workspace:\n%s", ownBeads, preview)
+		}
+		if !strings.Contains(preview, "would register "+main) {
+			t.Errorf("ownBeads=%v: dry run should say it would register the main checkout %s:\n%s", ownBeads, main, preview)
+		}
+
+		if code := runInitIn(t, wt, "-skip-bd-init", "-skip-hook", "-skip-claude-md"); code != 0 {
+			t.Fatalf("ownBeads=%v: init exit = %d", ownBeads, code)
+		}
+		got := readRegistry(t)
+		if len(got.Repos) != 1 || got.Repos[0].Path != main {
+			t.Errorf("ownBeads=%v: registry = %+v, want the single main checkout %s", ownBeads, got.Repos, main)
+		}
+	}
+}

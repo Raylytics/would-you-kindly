@@ -253,6 +253,22 @@ func runInit(args []string) int {
 		return 2
 	}
 
+	// wsRoot is where the bd workspace lives and what the registry lists.
+	// In a linked git worktree that is the main checkout: bd keeps one
+	// database per repository, found through git's common dir, so the
+	// worktree is the same workspace. Registering the worktree would add a
+	// second entry for one database, and running `bd init` there would
+	// start a second database beside the real one. The owner's decision
+	// (2026-12-28, would-you-kindly-grn9): init in a worktree registers
+	// the main checkout. The files init writes into the tree (CLAUDE.md,
+	// .claude/settings.json) still go to repoRoot, the tree being worked
+	// in.
+	wsRoot := repoRoot
+	if main, _, ok := mainWorkspace(repoRoot); ok {
+		wsRoot = main
+		fmt.Printf("wyk init: %s is a linked git worktree of %s, which holds the bd workspace; registering that\n", repoRoot, main)
+	}
+
 	// The hook path is resolved once, in the hook step at the bottom.
 	// It used to be resolved up front too, purely so an out-of-repo
 	// core.hooksPath could abort the run before anything was mutated —
@@ -263,7 +279,7 @@ func runInit(args []string) int {
 
 	// Step 1: bootstrap a bd workspace if there isn't one.
 	if !*skipBD {
-		beadsDir := filepath.Join(repoRoot, ".beads")
+		beadsDir := filepath.Join(wsRoot, ".beads")
 		if _, err := os.Stat(beadsDir); errors.Is(err, os.ErrNotExist) {
 			if *dryRun {
 				fmt.Println("wyk init: would run `bd init` (no .beads directory present)")
@@ -355,8 +371,8 @@ func runInit(args []string) int {
 			// Preview must match what the real run would print —
 			// distinguish "already registered" from "would register"
 			// so the dry-run is genuinely observational.
-			previewRegister(repoRoot)
-		} else if code := registerRepo(repoRoot); code != 0 {
+			previewRegister(wsRoot)
+		} else if code := registerRepo(wsRoot); code != 0 {
 			return code
 		}
 	}
@@ -372,7 +388,7 @@ func runInit(args []string) int {
 	visibility := regVisible
 	switch {
 	case *skipRegister:
-		visibility = repoRegistryVisibility(repoRoot)
+		visibility = repoRegistryVisibility(wsRoot)
 	case *dryRun:
 		// A dry run would register — unless the repo is ALREADY registered.
 		// Announcing "would set up … registry entry" there contradicts the
@@ -381,7 +397,7 @@ func runInit(args []string) int {
 		// reachable when it is: the same mirror-image lie the -skip-register
 		// arm above exists to avoid. An unreadable registry falls through to
 		// the preview wording, matching what previewRegister says about it.
-		if repoRegistryVisibility(repoRoot) == regVisible {
+		if repoRegistryVisibility(wsRoot) == regVisible {
 			visibility = regVisible
 		} else {
 			visibility = regWillRegister
@@ -393,7 +409,7 @@ func runInit(args []string) int {
 	// symmetric understates — `wyk init -skip-claude-md` on a repo that
 	// genuinely carries the conventions block would credit the workspace
 	// from a stat while withholding the equally-real enrichment.
-	bdWorkspace := !*skipBD || beadsWorkspaceExists(repoRoot)
+	bdWorkspace := !*skipBD || beadsWorkspaceExists(wsRoot)
 	enrichment := enrichmentOK || wykEnrichmentPresent(repoRoot)
 	if *dryRun && visibility != regWillRegister {
 		// A dry run landing in a PAST-tense branch wrote nothing, so the
@@ -407,7 +423,7 @@ func runInit(args []string) int {
 		// regWillRegister keeps the flags deliberately — "Would set up: …"
 		// is a preview, where describing what a REAL run would establish
 		// is the whole point.
-		bdWorkspace = beadsWorkspaceExists(repoRoot)
+		bdWorkspace = beadsWorkspaceExists(wsRoot)
 		enrichment = wykEnrichmentPresent(repoRoot)
 	}
 
