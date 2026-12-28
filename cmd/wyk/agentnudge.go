@@ -47,6 +47,12 @@ const nudgeInboxSweepEvery = 5 * time.Minute
 // quarter of its life left.
 func nudgeRenewSweepEvery(ttl time.Duration) time.Duration { return ttl / 4 }
 
+// nudgeRenewRetryAfter is how soon the registry-wide heartbeat runs again
+// after a sweep in which some repo's renewal failed. The cadence above
+// assumes the sweep worked; one that timed out under load must not leave
+// a lease past half its life unrenewed for another quarter TTL.
+const nudgeRenewRetryAfter = 5 * time.Minute
+
 // nudgeNow is the hook's clock, a seam for the sweep-cadence tests.
 var nudgeNow = time.Now
 
@@ -154,7 +160,8 @@ var nudgeRenewLeases = func(sessionID string, wide bool, cwd string) []subError 
 
 // nudgeSweepState is one session's record of when its hook last did the
 // registry-wide work, and which repos' renewal failures it has already
-// reported. Kept beside the dedup file, pruned with it.
+// reported. Kept beside the dedup file and pruned by age like it, on
+// each registry-wide renewal sweep.
 type nudgeSweepState struct {
 	InboxSweep     time.Time `json:"inbox_sweep"`
 	RenewSweep     time.Time `json:"renew_sweep"`
@@ -356,6 +363,16 @@ func runHookAgentNudge(stdin io.Reader) int {
 	renewErrs := nudgeRenewLeases(in.SessionID, renewWide, cwd)
 	if renewWide {
 		st.RenewSweep = now
+		if len(renewErrs) > 0 && nudgeRenewRetryAfter < renewEvery {
+			// A sweep that failed somewhere is due again after the short
+			// retry interval, not a whole cadence later. Not on the very
+			// next turn: a repo that keeps failing would bring back the
+			// every-turn registry sweep this cadence exists to stop.
+			st.RenewSweep = now.Add(nudgeRenewRetryAfter - renewEvery)
+		}
+		// The sweep file is written every turn, so prune here, on a path
+		// every session takes, and not only when a nudge blocks.
+		pruneOldNudgeState(filepath.Dir(sweepPath))
 	}
 	warning := newRenewFailures(&st, renewErrs)
 	if warning != "" {
