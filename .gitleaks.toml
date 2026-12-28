@@ -1,9 +1,13 @@
 # Raylytics VC Standard, templates/gitleaks.toml (STANDARD.md §9, §12).
 # Extends the default ruleset and allowlists the known non-secrets the audit
-# confirmed: the Chrome extension manifest "key" (a public key), the GA4
-# Measurement Protocol API_SECRET the extensions bundle on purpose (keep the
-# comment that says so in shared/telemetry.js), the public Android debug
-# keystore, and test fixtures.
+# confirmed: the Chrome extension manifest "key" (a public key), the public
+# Android debug keystore, and test fixtures.
+#
+# One departure from the template: its allowlist for the GA4 Measurement
+# Protocol API_SECRET (any `API_SECRET = "<20 to 24 characters>"`) is
+# removed here. That exists for the browser extensions, which bundle the
+# value on purpose. This Go repo has no such value, so the line only made a
+# real secret of that shape invisible to the scan (would-you-kindly-incg.2).
 title = "Raylytics gitleaks config"
 
 [extend]
@@ -18,5 +22,4 @@ paths = [
 ]
 regexes = [
   '''"key"\s*:\s*"MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA[A-Za-z0-9+/=]+"''',
-  '''API_SECRET\s*[:=]\s*['"][A-Za-z0-9_-]{20,24}['"]''',
 ]
