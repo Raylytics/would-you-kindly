@@ -434,3 +434,56 @@ func TestNudgeSubs_EmptyRegistryFallsBackToCwdWorkspace(t *testing.T) {
 		t.Errorf("narrow with an empty registry = %+v, want the cwd workspace %s", subs, ws)
 	}
 }
+
+// A registry-wide renewal that failed is tried again after a short
+// interval, not a quarter TTL later: a lease near half its life when the
+// sweep fails would otherwise have a quarter left at the next attempt
+// and nothing after a second failure.
+func TestRunHookAgentNudge_FailedRenewalSweepRetriesSoon(t *testing.T) {
+	s := &stubNudge{now: time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)}
+	s.install(t)
+	start := s.now
+	s.renewErrs = []subError{{repo: "alpha", err: errors.New("bd timed out")}}
+	for _, after := range []time.Duration{0, time.Minute, 6 * time.Minute} {
+		s.now = start.Add(after)
+		s.turn(t, `{"session_id":"s1"}`)
+	}
+	// 0m fails, so 1m is too soon and 6m retries; 6m fails too, so 12m
+	// retries. From here renewals succeed: 12m is the last retry, and the
+	// quarter-TTL cadence (30m at the default) resumes from it, making
+	// 20m narrow and 43m the next sweep.
+	s.renewErrs = nil
+	for _, after := range []time.Duration{12 * time.Minute, 20 * time.Minute, 43 * time.Minute} {
+		s.now = start.Add(after)
+		s.turn(t, `{"session_id":"s1"}`)
+	}
+	want := []bool{true, false, true, true, false, true}
+	if fmt.Sprint(s.renewWide) != fmt.Sprint(want) {
+		t.Errorf("renewal sweeps = %v, want %v", s.renewWide, want)
+	}
+}
+
+// The sweep file is written every turn, so it must be pruned on a path
+// that runs whether or not a nudge ever blocks.
+func TestRunHookAgentNudge_PrunesOldStateWithoutANudge(t *testing.T) {
+	s := &stubNudge{now: time.Now()}
+	s.install(t)
+	stale := nudgeSweepStatePath("long-gone")
+	if err := os.MkdirAll(filepath.Dir(stale), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stale, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-nudgeStateMaxAge - time.Hour)
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+	s.turn(t, `{"session_id":"s1"}`) // empty inbox: allows the stop, never blocks
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("a stale sweep file should be pruned on a turn that does not nudge (stat err = %v)", err)
+	}
+	if _, err := os.Stat(nudgeSweepStatePath("s1")); err != nil {
+		t.Errorf("this session's sweep file should exist: %v", err)
+	}
+}

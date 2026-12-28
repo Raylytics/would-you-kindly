@@ -473,7 +473,8 @@ and every quarter TTL (30 minutes at the default) those it holds in any
 other registered repo, so a working session keeps its claims and an
 abandoned one loses them one TTL later. A renewal that fails is
 reported once per repo per session, as a warning that does not block
-the stop; `wyk claim -renew` retries it.
+the stop; the hook tries the sweep again after 5 minutes, and
+`wyk claim -renew` retries it at once.
 
 ### Claude Code skills
 

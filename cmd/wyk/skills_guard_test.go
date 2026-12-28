@@ -67,3 +67,29 @@ func TestSkillCommands(t *testing.T) {
 		t.Errorf("skillCommands = %q, want %q", got, want)
 	}
 }
+
+// `wyk conventions` is the other text an agent reads as instructions,
+// and wyk-project-review sends agents to it. Its indented command lines
+// and the -json example must not teach a command the guard blocks
+// either: both still showed raw `bd create` after the skills were fixed.
+func TestConventions_QuoteNoCommandTheGuardBlocks(t *testing.T) {
+	var cmds []string
+	for _, line := range strings.Split(conventionsBody, "\n") {
+		if strings.HasPrefix(line, "    ") {
+			cmds = append(cmds, strings.TrimSpace(line))
+		}
+	}
+	if len(cmds) == 0 {
+		t.Fatal("no indented command lines found in conventionsBody")
+	}
+	cmds = append(cmds, conventionsStructured().BdCreateExample)
+	for _, cmd := range cmds {
+		redacted := redactQuotes(cmd)
+		if bdCreateFiles(redacted) && !allowBDCreateInlineRE.MatchString(redacted) {
+			t.Errorf("wyk conventions shows %q, which the bd-create-guard hook blocks: use `wyk handoff -create` or `wyk create`", cmd)
+		}
+		if bdClaimsAsBDActor(redacted) && !allowBDClaimInlineRE.MatchString(redacted) {
+			t.Errorf("wyk conventions shows %q, which the guard hook blocks: use `wyk claim`", cmd)
+		}
+	}
+}
