@@ -11,6 +11,7 @@ import (
 
 	"github.com/raylytics/would-you-kindly/internal/beads"
 	"github.com/raylytics/would-you-kindly/internal/lease"
+	"github.com/raylytics/would-you-kindly/internal/registry"
 	"github.com/raylytics/would-you-kindly/internal/sanitize"
 )
 
@@ -214,7 +215,7 @@ func runNext(args []string) int {
 	repoName := fs.String("repo", "", "restrict to the registered repo with this name (mutually exclusive with -C/-all)")
 	identity := fs.String("identity", "", "the agent asking, as identity `name`; falls back to $WYK_AGENT_IDENTITY, then the Claude session (claude-<id>), then bd's actor ($BEADS_ACTOR / git user.name / $USER). Leases held by this identity count as mine")
 	limit := fs.Int("limit", -1, "cap the list at N rows (-1 disables)")
-	claim := fs.Bool("claim", false, "atomically claim the top pick (the same lease wyk claim writes); exit 4 when there is nothing to claim")
+	claim := fs.Bool("claim", false, "atomically claim the top pick (the same lease wyk claim writes); from inside a registered workspace it lists and claims in that workspace only, unless -C, -repo or -all says otherwise; exit 4 when there is nothing to claim")
 	asJSON := fs.Bool("json", false, "emit a JSON {issues, degraded, errors, identity, claimed} envelope; each issue carries its lease {owner, until, state}")
 	compact := fs.Bool("compact", cfg.CompactJSON, "with -json, emit non-indented JSON")
 	slim := fs.Bool("slim", cfg.SlimJSON, "with -json, drop the heavy description/notes bodies")
@@ -239,6 +240,13 @@ func runNext(args []string) int {
 	subs, code := inboxSubs(*dir, *repoName, *allFlag)
 	if code != 0 {
 		return code
+	}
+	if *claim && *dir == "" && *repoName == "" && !*allFlag {
+		cwd, _ := os.Getwd()
+		if narrowed, ok := claimScope(subs, cwd); ok {
+			subs = narrowed
+			fmt.Fprintf(os.Stderr, "wyk next: -claim is scoped to %s, the workspace you are in; pass -all to claim across every registered repo\n", narrowed[0].name)
+		}
 	}
 
 	ctx := context.Background()
@@ -316,6 +324,36 @@ func runNext(args []string) int {
 	}
 	renderNextText(res, now)
 	return 0
+}
+
+// claimScope narrows an implicitly scoped `wyk next -claim` to the
+// workspace cwd is in. Listing across every registered repo is a fair
+// default; claiming across them is not: an agent started in one repo's
+// checkout is on that repo's branch with that repo's instructions, so a
+// lease it takes on another repo's issue is one it cannot work and one
+// that hides the issue from the agents that can (would-you-kindly-17cn:
+// the skill's one-liner, run here, claimed an epic in cookbook-stack).
+// ok=false leaves subs as they were: cwd unknown, cwd in none of them
+// (the caller keeps the configured scope), or nothing to narrow. The
+// most specific workspace wins for a nested one, as in RepoForDir.
+func claimScope(subs []inboxSub, cwd string) ([]inboxSub, bool) {
+	if cwd == "" || len(subs) < 2 {
+		return subs, false
+	}
+	reg := registry.Registry{Repos: make([]registry.Repo, len(subs))}
+	for i, s := range subs {
+		reg.Repos[i] = registry.Repo{Name: s.name, Path: s.client.Dir}
+	}
+	repo, ok := reg.RepoForDir(cwd)
+	if !ok {
+		return subs, false
+	}
+	for _, s := range subs {
+		if s.name == repo.Name && s.client.Dir == repo.Path {
+			return []inboxSub{s}, true
+		}
+	}
+	return subs, false
 }
 
 // filterRowsToIdentity applies the v3 routing rule to ranked rows: keep

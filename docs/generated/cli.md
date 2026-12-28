@@ -153,7 +153,8 @@ Common case:
 
 ```
 wyk next                 # ranked, with each row's lease state
-wyk next -claim -json    # claim the top pick and print it (the agent-loop one-liner)
+wyk next -claim -json    # claim the top pick in this workspace and print it (the agent-loop one-liner)
+wyk next -all -claim     # claim the top pick across every registered repo
 ```
 
 | Flag | Default | Description |
@@ -163,7 +164,7 @@ wyk next -claim -json    # claim the top pick and print it (the agent-loop one-l
 | `-repo` | `_(empty)_` | restrict to the registered repo with this name (mutually exclusive with -C/-all) |
 | `-identity` | `_(empty)_` | the agent asking; falls back to $WYK_AGENT_IDENTITY, then the Claude session (claude-<id>), then bd's actor ($BEADS_ACTOR / git user.name / $USER). Leases held by this identity count as mine |
 | `-limit` | `-1` | cap the list at N rows (-1 disables) |
-| `-claim` | `false` | atomically claim the top pick (same lease as `wyk claim`); exit 4 when there is nothing to claim |
+| `-claim` | `false` | atomically claim the top pick (same lease as `wyk claim`); from inside a registered workspace it lists and claims in that workspace only, unless -C, -repo or -all says otherwise; exit 4 when there is nothing to claim |
 | `-json` | `false` | emit a JSON {issues, degraded, errors, identity, claimed} envelope; each issue carries its lease {owner, until, state} |
 | `-compact` | `false` | with -json, emit non-indented JSON |
 | `-slim` | `false` | with -json, drop the heavy description/notes bodies |

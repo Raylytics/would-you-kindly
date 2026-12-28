@@ -158,7 +158,8 @@ var cliSubcommandDocs = []cliSubcommandDoc{
 		Usage:   "wyk next [-C <dir>] [-all] [-repo name] [-identity name] [-limit N] [-claim] [-json] [-compact] [-slim]",
 		Examples: []string{
 			"wyk next                 # ranked, with each row's lease state",
-			"wyk next -claim -json    # claim the top pick and print it (the agent-loop one-liner)",
+			"wyk next -claim -json    # claim the top pick in this workspace and print it (the agent-loop one-liner)",
+			"wyk next -all -claim     # claim the top pick across every registered repo",
 		},
 		Flags: []cliFlag{
 			{Name: "-C", Default: "", Description: "scope to a single workspace; default is the configured scope (every registered repo unless default_scope=cwd — see 'wyk config')"},
@@ -166,7 +167,7 @@ var cliSubcommandDocs = []cliSubcommandDoc{
 			{Name: "-repo", Default: "", Description: "restrict to the registered repo with this name (mutually exclusive with -C/-all)"},
 			{Name: "-identity", Default: "", Description: "the agent asking; falls back to $WYK_AGENT_IDENTITY, then the Claude session (claude-<id>), then bd's actor ($BEADS_ACTOR / git user.name / $USER). Leases held by this identity count as mine"},
 			{Name: "-limit", Default: "-1", Description: "cap the list at N rows (-1 disables)"},
-			{Name: "-claim", Default: "false", Description: "atomically claim the top pick (same lease as `wyk claim`); exit 4 when there is nothing to claim"},
+			{Name: "-claim", Default: "false", Description: "atomically claim the top pick (same lease as `wyk claim`); from inside a registered workspace it lists and claims in that workspace only, unless -C, -repo or -all says otherwise; exit 4 when there is nothing to claim"},
 			{Name: "-json", Default: "false", Description: "emit a JSON {issues, degraded, errors, identity, claimed} envelope; each issue carries its lease {owner, until, state}"},
 			{Name: "-compact", Default: "false", Description: "with -json, emit non-indented JSON"},
 			{Name: "-slim", Default: "false", Description: "with -json, drop the heavy description/notes bodies"},

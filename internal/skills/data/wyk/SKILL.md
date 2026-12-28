@@ -28,6 +28,10 @@ a claim is a lease that tells every other agent "mine, hands off".
    Exit 4 means nothing to claim. Use `wyk next -json` without `-claim`
    to look first, then `wyk claim <id>` for the one you pick.
 
+   Run from inside a repo, `-claim` lists and claims in **that repo
+   only**: you are on its branch, so another repo's issue is not yours
+   to take from here. (`-all` claims across every registered repo.)
+
    An inbox item whose expected unblocker is still missing: re-flag it
    with a note (see wyk-handoff) rather than sitting silently.
 

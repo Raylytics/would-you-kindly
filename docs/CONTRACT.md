@@ -194,7 +194,7 @@ later.
 
 ```bash
 wyk next                   # inbox → ready → lapsed claims, minus other identities' live leases
-wyk next -claim -json      # claim the top pick (exit 4: nothing to claim)
+wyk next -claim -json      # claim the top pick in the workspace you are in (exit 4: nothing to claim; -all for every repo)
 wyk claim <id>             # take a lease; exit 3 names the holder if it's live and not yours
 wyk claim -renew           # keep everything I hold alive
 wyk claim -release <id>    # unassign, reopen, drop the stamp
