@@ -237,23 +237,25 @@ wyk registry prune -y   # drop entries whose repo is gone
 
 ## `wyk bugreport`
 
-One-shot pasteable capture for triaging a field bug: wyk version, allowlisted env, full doctor verdicts, config.json + repos.json, and the tail of the crash/debug logs.
+One-shot pasteable capture for triaging a field bug: wyk version, allowlisted env, full doctor verdicts, config.json + repos.json, and the tail of the crash/debug logs. It opens with a list of what it holds. The home directory, registered repo paths and names, and the git user name are left out unless `-full` is given.
 
 ```
-wyk bugreport [-tail N] [-o file]
+wyk bugreport [-tail N] [-o file] [-full]
 ```
 
 Common case:
 
 ```
 wyk bugreport                 # print the report to stdout
-wyk bugreport -o report.txt   # write it to a file to attach
+wyk bugreport -o report.txt   # list what it holds, then write it to a file to attach
+wyk bugreport -full           # keep paths and names (for a report that stays private)
 ```
 
 | Flag | Default | Description |
 | --- | --- | --- |
 | `-tail` | `50` | lines of the crash/debug logs to include (0 omits them) |
 | `-o` | `_(empty)_` | write the report to this file instead of stdout |
+| `-full` | `false` | keep the home directory, registered repo paths and names, and the git user name (left out by default; use only for a report that stays private) |
 
 ## `wyk config`
 

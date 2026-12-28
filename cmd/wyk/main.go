@@ -452,13 +452,28 @@ func errorLogPath() string { return stateFilePath("bd-errors.log") }
 // leaves a one-line record (timestamp, argv, dir, classified sentinel,
 // error) in the always-on, size-bounded error log — best-effort, never
 // blocking the caller on an I/O hiccup.
+// openPrivateLog opens a wyk log for appending, readable by its owner
+// only. The logs hold bd command lines (issue titles and descriptions
+// among their arguments), working directories and stack traces, which
+// other accounts on the machine have no business reading. A log created
+// by an older wyk as 0644 is tightened on the next open; a failed chmod
+// (a file the user does not own) is not a reason to lose the log line.
+func openPrivateLog(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	_ = f.Chmod(0o600)
+	return f, nil
+}
+
 func recordBDFailure(args []string, dir string, err error) {
 	path := errorLogPath()
-	if e := os.MkdirAll(filepath.Dir(path), 0o755); e != nil {
+	if e := os.MkdirAll(filepath.Dir(path), 0o700); e != nil {
 		return
 	}
 	rotateLogIfLarge(path)
-	f, e := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, e := openPrivateLog(path)
 	if e != nil {
 		return
 	}
@@ -666,11 +681,11 @@ func bdSentinelName(err error) string {
 // stack is printed to the terminal by the renderer rather than passed here.
 func writeCrashRecord(source string, r any, stack []byte) string {
 	path := crashLogPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return ""
 	}
 	rotateLogIfLarge(path)
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := openPrivateLog(path)
 	if err != nil {
 		return ""
 	}
@@ -735,7 +750,7 @@ func setupDebugLogging() {
 	// session can still grow past the cap; the bound is across launches
 	// (would-you-kindly-w5bf.5).
 	rotateLogIfLarge(logPath)
-	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := openPrivateLog(logPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "wyk: could not open debug log %q: %v\n", logPath, err)
 		return
@@ -1189,7 +1204,7 @@ func runHandoff(args []string) int {
 		// dry run vouches for the whole side-effect set — an agent
 		// should not learn about the external task only after the fact.
 		if hd := newHandoffHookDispatcher(); hd.Config.Wants(hooks.EventHandoff) {
-			fmt.Printf("would run handoff hook: %s\n", hd.Config.Command)
+			fmt.Printf("would run handoff hook: %s\n", sanitize.Inline(hd.Config.Command))
 		}
 		return 0
 	}

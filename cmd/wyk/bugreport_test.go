@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/raylytics/would-you-kindly/internal/registry"
 )
 
 // TestBugreportEnv_Allowlist pins that the environment capture is a strict
@@ -141,5 +143,113 @@ func TestWriteBugreport_DoctorMultilineIndented(t *testing.T) {
 		if inDoctor && line != "" && !strings.HasPrefix(line, "  ") {
 			t.Fatalf("doctor section line is flush-left (not indented): %q", line)
 		}
+	}
+}
+
+// A report is pasted into public issues: the home directory, registered
+// repos' paths and names, the git user name, remote URL paths and Dolt
+// database names must not be in it by default.
+func TestRedactReport(t *testing.T) {
+	pv := reportPrivate{
+		home: "/Users/pat",
+		repos: []registry.Repo{
+			{Name: "acme-billing", Path: "/Users/pat/work/acme-billing"},
+			{Name: "acme-billing-web", Path: "/Users/pat/work/acme-billing/web"},
+			{Name: "api", Path: "/srv/api"},
+			{Name: "repo", Path: "/Users/pat/repo"},
+		},
+		gitUser: "Pat Example",
+	}
+	in := strings.Join([]string{
+		"[PASS] /Users/pat/work/acme-billing/web/.beads",
+		"[PASS] /Users/pat/work/acme-billing/.beads",
+		"[WARN] acme-billing: slow; acme-billing-web: ok; repo: ok",
+		"bd show acme-billing-x1y2 in /srv/api failed",
+		"git user.name = Pat Example",
+		"config at /Users/pat/.config/wyk/config.json",
+		"remote git+ssh://git@github.com/patco/secret-project.git — ok",
+		"remote https://example.com:8443/patco/other.git",
+		".beads/embeddeddolt/secret_project",
+		"the api package and the wyk binary",
+	}, "\n")
+	got, red := redactReport(in, pv)
+	for _, leak := range []string{"/Users/pat", "acme-billing", "Pat Example", "patco", "secret-project", "secret_project", "other.git", "/srv/api"} {
+		if strings.Contains(got, leak) {
+			t.Errorf("redacted report still contains %q:\n%s", leak, got)
+		}
+	}
+	for _, want := range []string{
+		"[PASS] <repo-2>/.beads",                     // the nested repo, not <repo-1>/web
+		"[PASS] <repo-1>/.beads",                     // its parent
+		"<repo-1>: slow; <repo-2>: ok; <repo-4>: ok", // adjacent names, and a repo named "repo"
+		"bd show <repo-1>-x1y2 in <repo-3>",          // an issue id keeps its suffix
+		"git user.name = <git-user>",
+		"~/.config/wyk/config.json",
+		"git+ssh://git@github.com/<remote>",
+		"https://example.com:8443/<remote>",
+		"embeddeddolt/<db>",
+		"the api package and the wyk binary", // a short name is not replaced in prose
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("redacted report missing %q:\n%s", want, got)
+		}
+	}
+	if red.repos != 4 || !red.home || !red.gitUser {
+		t.Errorf("redaction counts = %+v, want 4 repos, home and git user", red)
+	}
+}
+
+// -o lists what the report holds before writing it, writes it readable
+// by the owner only, and -full keeps what the default leaves out.
+func TestRunBugreport_ContentsModeAndFull(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	// A named directory: the registry names a repo after its folder, and
+	// a temp dir's own name ("001") is too short to be worth replacing.
+	ws := filepath.Join(mkWorkspace(t), "acme-billing")
+	if err := os.MkdirAll(filepath.Join(ws, ".beads"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if code := runRegistry([]string{"add", ws}); code != 0 {
+		t.Fatalf("registry add exit %d", code)
+	}
+	name := filepath.Base(ws)
+
+	out := filepath.Join(t.TempDir(), "report.txt")
+	// A report left by an older wyk as 0644 is tightened too.
+	if err := os.WriteFile(out, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout := captureStdout(t, func() {
+		if code := runBugreport([]string{"-o", out, "-tail", "0"}); code != 0 {
+			t.Fatalf("runBugreport exit %d", code)
+		}
+	})
+	if !strings.Contains(stdout, "## contents (read before sharing)") || !strings.Contains(stdout, "repos.json") {
+		t.Errorf("-o should list what the report holds before writing it; stdout:\n%s", stdout)
+	}
+	info, err := os.Stat(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("report mode = %o, want 600", got)
+	}
+	b, _ := os.ReadFile(out)
+	if strings.Contains(string(b), ws) || strings.Contains(string(b), name) {
+		t.Errorf("default report names the registered repo %s:\n%s", ws, b)
+	}
+	if !strings.Contains(string(b), "<repo-1>") {
+		t.Errorf("default report should show the repo as <repo-1>:\n%s", b)
+	}
+
+	full := captureStdout(t, func() {
+		if code := runBugreport([]string{"-full", "-tail", "0"}); code != 0 {
+			t.Fatalf("runBugreport -full exit %d", code)
+		}
+	})
+	if !strings.Contains(full, ws) || !strings.Contains(full, "left out: nothing (-full)") {
+		t.Errorf("-full should keep the repo path and say nothing was left out:\n%s", full)
 	}
 }

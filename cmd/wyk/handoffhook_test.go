@@ -470,3 +470,40 @@ func TestHookAnswerAndOneLine(t *testing.T) {
 		t.Errorf("oneLine = %q", got)
 	}
 }
+
+// A hook is an external program: the URL it returns and the stderr it
+// fails with are printed to the user's terminal and written into a bd
+// note, so escape sequences in them must not get through.
+func TestFireHandoffHook_EscapesControlCharactersFromTheHook(t *testing.T) {
+	c := &stubHookClient{issue: beads.Issue{ID: "wyk-42"}, prefix: "wyk"}
+	r := &stubHookRunner{stdout: `{"ref":"t:1","url":"http://x/\u001b[2Jt/abc"}`}
+	var out, errw bytes.Buffer
+	if code := fireHandoffHook(context.Background(), c, newTestDispatcher(r), baseInput(), &out, &errw); code != 0 {
+		t.Fatalf("exit %d, stderr: %s", code, errw.String())
+	}
+	if strings.ContainsRune(out.String(), '\x1b') || !strings.Contains(out.String(), "hook (handoff): http://x/[2Jt/abc") {
+		t.Errorf("stdout should carry the URL without the escape byte: %q", out.String())
+	}
+	if len(c.notes) != 1 || strings.ContainsRune(c.notes[0], '\x1b') {
+		t.Errorf("the note should carry the URL without the escape byte: %q", c.notes)
+	}
+
+	c = &stubHookClient{issue: beads.Issue{ID: "wyk-42"}}
+	r = &stubHookRunner{err: &hooks.ExecError{ExitCode: 1, Stderr: "boom\x1b]0;owned\x07\nsecond line"}}
+	out.Reset()
+	errw.Reset()
+	in := baseInput()
+	in.Dir = "/tmp/re\x1b[31mpo"
+	if code := fireHandoffHook(context.Background(), c, newTestDispatcher(r), in, &out, &errw); code != exitHookFailed {
+		t.Fatalf("exit %d, want %d", code, exitHookFailed)
+	}
+	got := errw.String()
+	if strings.ContainsAny(got, "\x1b\x07") {
+		t.Errorf("stderr still carries control bytes: %q", got)
+	}
+	for _, want := range []string{"boom", "second line", "wyk hook dispatch -C /tmp/re[31mpo handoff wyk-42"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("stderr missing %q: %q", want, got)
+		}
+	}
+}
