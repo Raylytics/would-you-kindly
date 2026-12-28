@@ -282,7 +282,7 @@ func readCache(path string) (cacheEntry, error) {
 // callers ignore failures (cache is best-effort).
 func writeCache(path string, entry cacheEntry) error {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	b, err := json.MarshalIndent(entry, "", "  ")
@@ -310,7 +310,7 @@ func writeCache(path string, entry cacheEntry) error {
 		cleanup()
 		return err
 	}
-	if err := os.Chmod(tmpPath, 0o644); err != nil {
+	if err := os.Chmod(tmpPath, 0o600); err != nil {
 		cleanup()
 		return err
 	}

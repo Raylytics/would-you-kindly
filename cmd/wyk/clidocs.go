@@ -220,15 +220,17 @@ var cliSubcommandDocs = []cliSubcommandDoc{
 	},
 	{
 		Name:    "bugreport",
-		Summary: "One-shot pasteable capture for triaging a field bug: wyk version, allowlisted env, full doctor verdicts, config.json + repos.json, and the tail of the crash/debug logs.",
-		Usage:   "wyk bugreport [-tail N] [-o file]",
+		Summary: "One-shot pasteable capture for triaging a field bug: wyk version, allowlisted env, full doctor verdicts, config.json + repos.json, and the tail of the crash/debug logs. It opens with a list of what it holds. The home directory, registered repo paths and names, and the git user name are left out unless `-full` is given.",
+		Usage:   "wyk bugreport [-tail N] [-o file] [-full]",
 		Examples: []string{
 			"wyk bugreport                 # print the report to stdout",
-			"wyk bugreport -o report.txt   # write it to a file to attach",
+			"wyk bugreport -o report.txt   # list what it holds, then write it to a file to attach",
+			"wyk bugreport -full           # keep paths and names (for a report that stays private)",
 		},
 		Flags: []cliFlag{
 			{Name: "-tail", Default: "50", Description: "lines of the crash/debug logs to include (0 omits them)"},
 			{Name: "-o", Default: "", Description: "write the report to this file instead of stdout"},
+			{Name: "-full", Default: "false", Description: "keep the home directory, registered repo paths and names, and the git user name (left out by default; use only for a report that stays private)"},
 		},
 	},
 	{

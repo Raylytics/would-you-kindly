@@ -9,12 +9,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/raylytics/would-you-kindly/internal/beads"
 	"github.com/raylytics/would-you-kindly/internal/hooks"
 	"github.com/raylytics/would-you-kindly/internal/registry"
+	"github.com/raylytics/would-you-kindly/internal/sanitize"
 	"github.com/raylytics/would-you-kindly/internal/wykconfig"
 )
 
@@ -203,26 +205,41 @@ func fireHandoffHook(ctx context.Context, client hookIssueClient, d *hooks.Dispa
 			// so, and give the one-liner that restores the link, because a
 			// bare replay would resend without the ref and risk a duplicate.
 			fmt.Fprintf(errw, "wyk: the handoff hook created the external task (ref %q) but recording that ref on %s failed: %v\n", res.Ref, in.ID, err)
-			fmt.Fprintf(errw, "  Record it by hand: bd update %s --external-ref=%s --dolt-auto-commit=on\n", in.ID, res.Ref)
+			fmt.Fprintf(errw, "  Record it by hand: bd update %s --external-ref=%s --dolt-auto-commit=on\n", in.ID, shellWord(res.Ref))
 			fmt.Fprintf(errw, "  Then, if needed, replay with: %s\n", replayCommand(in))
 			return exitHookFailed
 		}
 	}
 	if res.URL != "" && in.Event == hooks.EventHandoff && (issue.ExternalRef == "" || res.Ref != issue.ExternalRef) {
-		if err := client.Note(ctx, in.ID, "Handed off to "+res.URL); err != nil {
+		if err := client.Note(ctx, in.ID, "Handed off to "+sanitize.Inline(res.URL)); err != nil {
 			fmt.Fprintf(errw, "wyk: hook: note failed (ref recorded, task exists): %v\n", err)
 		}
 	}
 	switch {
 	case res.URL != "":
-		fmt.Fprintf(out, "hook (%s): %s\n", in.Event, res.URL)
+		fmt.Fprintf(out, "hook (%s): %s\n", in.Event, sanitize.Inline(res.URL))
 	case res.Ref != "":
-		fmt.Fprintf(out, "hook (%s): recorded external ref %s\n", in.Event, res.Ref)
+		fmt.Fprintf(out, "hook (%s): recorded external ref %s\n", in.Event, sanitize.Inline(res.Ref))
 	default:
 		fmt.Fprintf(out, "hook (%s): ok\n", in.Event)
 	}
 	return 0
 }
+
+// shellWord renders a value from outside wyk (a ref the hook returned, a
+// directory) as one word of a command the user is told to paste: control
+// characters removed, and single-quoted unless it is made only of
+// characters a shell reads literally. Without the quoting, a ref such as
+// `x; rm -rf ~` would be a second command.
+func shellWord(s string) string {
+	s = sanitize.Inline(s)
+	if s != "" && shellSafeWordRE.MatchString(s) {
+		return s
+	}
+	return shellQuote(s)
+}
+
+var shellSafeWordRE = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
 
 // reportHookFailure prints the failure in a shape an agent can act
 // on: what failed, the script's own words, and the exact command
@@ -235,7 +252,9 @@ func fireHandoffHook(ctx context.Context, client hookIssueClient, d *hooks.Dispa
 // after `wyk handoff` the bd write has already landed, after `wyk hook
 // dispatch` there was none, and either way bd is as it was.
 func reportHookFailure(errw io.Writer, in handoffHookInput, err error, state string) {
-	fmt.Fprintf(errw, "wyk: the handoff hook failed for %s %s (%s): %v\n", in.Event, in.ID, state, err)
+	// err carries the hook's own stderr; it and the URL/ref a hook returns
+	// are text from an external program, printed to a terminal.
+	fmt.Fprintf(errw, "wyk: the handoff hook failed for %s %s (%s): %s\n", in.Event, in.ID, state, sanitize.Block(err.Error()))
 	if errors.Is(err, hooks.ErrTimedOut) {
 		fmt.Fprintln(errw, "  Raise it with: wyk config set hooks.handoff.timeout_seconds <n>")
 	}
@@ -246,7 +265,7 @@ func reportHookFailure(errw io.Writer, in handoffHookInput, err error, state str
 // in's event, with -C when the original ran against another directory.
 func replayCommand(in handoffHookInput) string {
 	if in.Dir != "" {
-		return fmt.Sprintf("wyk hook dispatch -C %s %s %s", in.Dir, in.Event, in.ID)
+		return fmt.Sprintf("wyk hook dispatch -C %s %s %s", shellWord(in.Dir), in.Event, in.ID)
 	}
 	return fmt.Sprintf("wyk hook dispatch %s %s", in.Event, in.ID)
 }
