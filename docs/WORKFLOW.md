@@ -133,10 +133,12 @@ became fixes.
 
 ## What you can't see on GitHub, and why
 
-The tracker itself — `.beads/` — is a Dolt database synced through
-`refs/dolt/data`, and the `issues.jsonl` export is deliberately not
-committed: issue owner fields carry a personal email and some issue
-text references private client work. The numbers in the README (330+
+The tracker itself — `.beads/` — is a local Dolt database. It is not
+committed, the `issues.jsonl` export is not committed, and it is not
+pushed to this repository either: bd's Dolt sync writes the whole
+database to `refs/dolt/data` on the remote, which on a public
+repository anyone can fetch. Issue owner fields carry a personal email
+and some issue text references private client work. The numbers in the README (330+
 issues, median 12h to close a human-flagged issue) come from
 `wyk stats` and `bd stats` run against it; publishing a scrubbed,
 read-only snapshot is tracked as an open decision for the maintainer

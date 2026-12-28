@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -979,15 +980,31 @@ func checkCwdRegistered() (check, bool) {
 // repo into a durability check. ok=false means "skip" (bd dolt errored —
 // the broken-workspace case is already covered by the bd-query check, so
 // we don't add a noisy duplicate). A URL in the output ("://") means a
-// remote is configured (PASS, with a manual-push reminder); otherwise no
-// remote is configured (WARN) — covering both empty output and a
-// "no remotes" message without depending on bd's exact phrasing.
-func doltRemoteCheck(prefix string, out []byte, err error) (check, bool) {
+// remote is configured; otherwise no remote is configured (WARN) —
+// covering both empty output and a "no remotes" message without
+// depending on bd's exact phrasing.
+//
+// A configured remote is a PASS only when it is not readable without
+// signing in. `bd dolt push` writes the whole tracker (issue text, owner
+// emails, notes) to `refs/dolt/data` on that remote, so a remote on a
+// public repository publishes it: this repo's own tracker sat on a
+// public remote that way (would-you-kindly-mit7). isPublic answers for
+// the remote's HTTPS form; nil skips the probe.
+func doltRemoteCheck(prefix string, out []byte, err error, isPublic func(httpsURL string) bool) (check, bool) {
 	if err != nil {
 		return check{}, false
 	}
 	if strings.Contains(string(out), "://") {
 		first := strings.SplitN(strings.TrimSpace(string(out)), "\n", 2)[0]
+		if httpsURL, ok := doltRemoteHTTPS(first); ok && isPublic != nil && isPublic(httpsURL) {
+			return check{
+				name:   prefix + ": Dolt remote",
+				status: statusWarn,
+				detail: first + " — this remote is readable WITHOUT signing in (" + httpsURL + "): `bd dolt push` publishes every issue, owner email and note in the tracker to anyone.\n" +
+					"if the tracker is not meant to be public, do not push: `bd dolt remote remove <name>`, then add a private remote;\n" +
+					"if a push already happened, delete `refs/dolt/data` on that remote (`git push <remote> :refs/dolt/data`) and ask the host to purge it.",
+			}, true
+		}
 		return check{
 			name:   prefix + ": Dolt remote",
 			status: statusPass,
@@ -997,8 +1014,61 @@ func doltRemoteCheck(prefix string, out []byte, err error) (check, bool) {
 	return check{
 		name:   prefix + ": Dolt remote",
 		status: statusWarn,
-		detail: "no Dolt remote configured — issues live only in this machine's local Dolt; for cross-machine durability run `bd dolt remote add <name> <url>` then `bd dolt push`.",
+		detail: "no Dolt remote configured — issues live only in this machine's local Dolt; for cross-machine durability run `bd dolt remote add <name> <url>` then `bd dolt push`.\n" +
+			"use a PRIVATE remote: the push carries the whole tracker (issue text, owner emails, notes), so a remote on a public repository publishes it.",
 	}, true
+}
+
+// doltRemoteHTTPS turns the first URL on a `bd dolt remote list` line
+// (`origin  git+ssh://git@github.com/o/r.git`) into the HTTPS URL an
+// anonymous visitor would use for the same repository. ok=false for
+// anything that has no such form (file://, a local path, an unparseable
+// URL), which the caller treats as "not known to be public".
+func doltRemoteHTTPS(line string) (string, bool) {
+	for _, f := range strings.Fields(line) {
+		if !strings.Contains(f, "://") {
+			continue
+		}
+		u, err := url.Parse(strings.TrimPrefix(f, "git+"))
+		if err != nil {
+			return "", false
+		}
+		switch u.Scheme {
+		case "ssh", "https", "http":
+		default:
+			return "", false
+		}
+		host, path := u.Hostname(), strings.Trim(u.Path, "/")
+		if host == "" || path == "" {
+			return "", false
+		}
+		return "https://" + host + "/" + path, true
+	}
+	return "", false
+}
+
+// remoteAnonymouslyReadable reports whether `git ls-remote` on httpsURL
+// succeeds with no credentials at all. The user's git config is switched
+// off for the call: a workstation that rewrites https://github.com/ to
+// SSH (`url.insteadOf`) or has a credential helper would answer with the
+// owner's access and report a public repository as private, or the
+// reverse. The host follows renames and transfers, so the answer is for
+// the repository the URL resolves to, not the name in it. Any failure
+// (private, offline, timeout, no git) is false: the row then stays a
+// PASS, which says "not known to be public", never "known private".
+func remoteAnonymouslyReadable(httpsURL string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-c", "credential.helper=", "ls-remote", "--", httpsURL, "HEAD")
+	cmd.Dir = os.TempDir() // not inside a repo whose local config could rewrite the URL
+	cmd.Env = append(os.Environ(),
+		"GIT_CONFIG_GLOBAL="+os.DevNull,
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_ASKPASS=",
+		"SSH_ASKPASS=",
+	)
+	return cmd.Run() == nil
 }
 
 // handWrittenWykAware reports whether a CLAUDE.md without the seeded
@@ -1332,7 +1402,7 @@ func checkRepo(r registry.Repo) []check {
 		dctx, dcancel := context.WithTimeout(context.Background(), doctorPerRepoTimeout())
 		rout, rerr := exec.CommandContext(dctx, "bd", "-C", r.Path, "dolt", "remote", "list").Output()
 		dcancel()
-		if c, ok := doltRemoteCheck(prefix, rout, rerr); ok {
+		if c, ok := doltRemoteCheck(prefix, rout, rerr, remoteAnonymouslyReadable); ok {
 			out = append(out, c)
 		}
 	}
