@@ -20,7 +20,9 @@ Required:
 - A POSIX shell + git
 
 Then install the git hooks once per clone (they run gofmt, golangci-lint at the
-pinned version, gitleaks, and the commit-message checks; CI runs the same set):
+pinned version, gitleaks on the staged diff, and the commit-message checks. CI
+runs the file hooks, scans the whole history with gitleaks (`make secrets`), and
+checks the PR title; a clone without these hooks gets no check at commit time):
 
 ```bash
 pre-commit install --hook-type pre-commit --hook-type commit-msg

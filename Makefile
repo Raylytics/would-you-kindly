@@ -4,7 +4,7 @@
 # committed doc snapshots the would-you-kindly.raylytics.io docs agent
 # reads, and the plugin-skills sync.
 
-.PHONY: docs-snapshot docs-check plugin-skills plugin-skills-check backlog-snapshot backlog-snapshot-check release-fold-check lint vuln check help
+.PHONY: docs-snapshot docs-check plugin-skills plugin-skills-check backlog-snapshot backlog-snapshot-check release-fold-check lint vuln secrets check help
 
 # Scrubbed, read-only snapshot of this repo's bd tracker for GitHub
 # visitors (docs/backlog-snapshot.md). Regeneration needs bd, so it is
@@ -29,6 +29,10 @@ GOLANGCI_VERSION := v$(shell awk '$$1 == "golangci-lint" {print $$2}' .tool-vers
 # toolchain (go.mod's bare `go 1.26` satisfied by an old 1.26.x) carry
 # called stdlib CVEs through a green local gate (would-you-kindly-351g).
 GOVULNCHECK_VERSION := v1.3.0
+
+# gitleaks version: read from the hook's `rev:` in .pre-commit-config.yaml,
+# so the history scan below and the pre-commit hook cannot drift apart.
+GITLEAKS_VERSION := $(shell awk '/gitleaks\/gitleaks/ {f=1} f && $$1 == "rev:" {print $$2; exit}' .pre-commit-config.yaml)
 
 # Run every Go tool under the toolchain go.mod names, not whatever `go`
 # is on PATH. CI installs the go.mod toolchain (setup-go with
@@ -139,6 +143,17 @@ lint:
 vuln:
 	@echo "==> govulncheck"; go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 
+# Secret scan over the whole git history, at the version the pre-commit
+# hook pins. The hook itself only scans the STAGED diff (`gitleaks git
+# --pre-commit --staged`): right at commit time, but on a clean checkout
+# nothing is staged, so `pre-commit run --all-files` in CI scanned
+# nothing and passed (would-you-kindly-gm39). This is the scan CI runs.
+# It needs full history: a shallow clone scans only what it has.
+# (The module path is gitleaks' own go.mod name, not its GitHub path.)
+secrets:
+	@if [ -z "$(GITLEAKS_VERSION)" ]; then echo "secrets: no gitleaks rev found in .pre-commit-config.yaml"; exit 1; fi
+	@echo "==> gitleaks $(GITLEAKS_VERSION) (git history)"; go run github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION) git --redact --no-banner
+
 # The full local gate. Runs the same checks as the `test` CI workflow,
 # in the same order, so a green `make check` means a green push — the
 # missing link that let a golangci-lint failure ship unnoticed. Also runs
@@ -159,6 +174,7 @@ check:
 	@$(MAKE) --no-print-directory release-fold-check
 	@echo "==> go test -race"; go test -race -timeout 5m ./...
 	@$(MAKE) --no-print-directory vuln
+	@$(MAKE) --no-print-directory secrets
 	@echo "check: all local gates passed (mirrors the test CI workflow)"
 
 help:
@@ -166,6 +182,7 @@ help:
 	@echo "  check                run the full local gate (mirrors the test CI workflow) — use before pushing"
 	@echo "  lint                 golangci-lint run (CI-pinned version)"
 	@echo "  vuln                 govulncheck ./... (CI-pinned version; run by CI + make check)"
+	@echo "  secrets              gitleaks over the whole git history (pre-commit-pinned version; run by CI + make check)"
 	@echo "  docs-snapshot        regenerate docs/generated/{keymap.md,cli.md}"
 	@echo "  docs-check           fail if docs/generated/ is stale (run by CI + make check)"
 	@echo "  plugin-skills        sync plugin/skills/ from internal/skills/data/"
