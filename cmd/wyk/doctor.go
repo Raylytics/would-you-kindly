@@ -321,7 +321,10 @@ func fixCwdRegistration(reg *registry.Registry, regPath string, dryRun bool) (re
 		fmt.Fprintln(os.Stderr, "wyk doctor: resolve working directory:", err)
 		return false, false
 	}
-	root, ok := findBeadsRoot(cwd)
+	// workspaceRoot, not findBeadsRoot: from a linked git worktree the
+	// workspace is the main checkout, and registering the worktree would
+	// add a second entry for the same database (would-you-kindly-grn9).
+	root, ok := workspaceRoot(cwd)
 	if !ok || reg.Has(root) {
 		return false, false
 	}
@@ -950,7 +953,11 @@ func checkCwdRegistered() (check, bool) {
 	if err != nil {
 		return check{}, false
 	}
-	root, ok := findBeadsRoot(cwd)
+	// From a linked git worktree this is the main checkout: that is the
+	// workspace bd writes to and the entry the registry holds, so a
+	// worktree of a registered repo passes, and the remedy below never
+	// names the worktree (would-you-kindly-grn9).
+	root, ok := workspaceRoot(cwd)
 	if !ok {
 		return check{}, false
 	}
