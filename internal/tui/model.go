@@ -1728,7 +1728,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// which has no notes and no comment thread; say so, or it
 			// reads as "this issue has no comments". Not auto-cleared,
 			// like other failure banners.
-			m.setStatus("could not load the full issue (notes and comments may be missing): " + friendlyError(msg.err))
+			// Sanitized here, not only where the detail view paints it:
+			// the error can carry bd's output, and the list's chrome
+			// renders m.status as it is.
+			m.setStatus("could not load the full issue (notes and comments may be missing): " + sanitizeInline(friendlyError(msg.err)))
 		}
 		return m, nil
 

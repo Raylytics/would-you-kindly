@@ -345,6 +345,14 @@ func TestDetailMsg_FailedFetchIsShown(t *testing.T) {
 	if m.detailIssue.ID != "a-1" {
 		t.Error("a failed fetch must leave the issue on screen in place")
 	}
+
+	// The error text can carry bd's output: no escape sequence may reach
+	// the banner, which the list's chrome renders as it is.
+	model, _ = m.Update(detailMsg{id: "a-1", err: errors.New("bad \x1b[31mred\x1b]0;title\x07 output")})
+	m = model.(Model)
+	if strings.ContainsAny(m.status, "\x1b\x07") {
+		t.Errorf("status carries raw control bytes: %q", m.status)
+	}
 }
 
 func TestDetailWrites_ReadOnlyWithoutMutator(t *testing.T) {
