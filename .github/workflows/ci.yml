@@ -27,12 +27,18 @@ concurrency:
 jobs:
   pre-commit:
     # gofmt, golangci-lint (via `make lint`, at the version .tool-versions pins,
-    # under the go.mod toolchain), gitleaks, whitespace and large-file checks:
-    # the same hooks `pre-commit install` runs on a contributor's machine.
+    # under the go.mod toolchain), whitespace and large-file checks: the same
+    # hooks `pre-commit install` runs on a contributor's machine. The gitleaks
+    # hook among them scans the staged diff, which is empty here, so the secret
+    # scan is the separate `make secrets` step below, over the whole history
+    # (hence fetch-depth: 0). Commit-message hooks do not run here either; the
+    # pr-title job checks the subject that the squash merge keeps.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the secret scan reads every commit
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -46,6 +52,9 @@ jobs:
           key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
       - name: pre-commit
         run: uvx pre-commit run --all-files --show-diff-on-failure
+      - name: Secret scan (gitleaks, whole history)
+        # At the version .pre-commit-config.yaml pins; findings are redacted.
+        run: make secrets
 
   test-os:
     name: test (${{ matrix.os }})

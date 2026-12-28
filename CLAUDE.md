@@ -41,8 +41,8 @@ make check                    # the full local gate — run this before pushing
 ```
 
 `make check` mirrors the `test` CI workflow exactly (gofmt, docs-check,
-`go vet`, **golangci-lint**, build, `test -race`, **govulncheck**) plus
-the plugin-skills drift guard, so a green `make check` means a green
+`go vet`, **golangci-lint**, build, `test -race`, **govulncheck**, and
+the gitleaks scan of the whole history) plus the plugin-skills drift guard, so a green `make check` means a green
 push — provided your golangci-lint matches CI's pinned version (`make
 lint` warns if it doesn't). The Makefile exports `GOTOOLCHAIN` from
 go.mod, so a newer Go on PATH (Homebrew) no longer breaks lint with
@@ -223,6 +223,6 @@ This repo follows the Raylytics Version Control Standard, tier 1, stack go. Sour
 - Branch from `main` as `type/short-kebab`. Every change lands as a squash-merged PR with CI green; the PR title is the Conventional Commit subject. Agent work always goes through a PR.
 - Commits follow Conventional Commits 1.0: `type(scope): subject`, subject at most 72 characters, imperative, no trailing period, then a body that says why. Types: feat, fix, perf, refactor, style, docs, test, build, ci, chore, revert. Scopes here: tui, cli, doctor, init, hooks, updater, registry, skills, plugin, docs, ci, deps, release, vc. Keep the `Closes: <bd-id>` trailer convention above; it is a footer, not a byline.
 - Never add `Co-Authored-By`, `Generated with`, or any AI byline; the commit-msg hook refuses them. Never use `--no-verify`. Never force-push `main`.
-- Secrets never enter the tree; `.env.example` lists the variables; gitleaks runs in pre-commit and CI.
+- Secrets never enter the tree; `.env.example` lists the variables; gitleaks runs in pre-commit (the staged diff, where the hooks are installed) and in CI and `make check` (`make secrets`, the whole history).
 - Commands: `pre-commit install --hook-type pre-commit --hook-type commit-msg` once; lint `make lint`; test `go test -race ./...` (`make check` is the full local gate); release `scripts/release.sh X.Y.Z` (no version file: the tag is the version, goreleaser injects it; the script regenerates CHANGELOG.md with git-cliff, lands `chore(release): vX.Y.Z` through an auto-merged PR because `main` takes PRs only, then pushes the signed tag at the merge commit; `RELEASE_DRY_RUN=1` previews the section).
 - Do not commit `.claude/settings.local.json`, `QUEUE.md`, `HANDOFF*`, `.beads/`, scratch notes or session logs.
