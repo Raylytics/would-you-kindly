@@ -226,13 +226,10 @@ human reads what this is and what to do before any of your justification:
 'wyk handoff -template' prints the task skeleton; add '-question'
 for the question skeleton.
 
-Example: file a P1 human TASK directly with bd create
------------------------------------------------------
+Example: file a P1 human TASK
+-----------------------------
 
-    bd create --priority=1 --type=task \
-        --labels="human,src:agent" \
-        --title="<imperative>" \
-        --description="$(cat <<'RUNBOOK'
+    wyk handoff -create "<imperative>" -priority 1 <<'RUNBOOK'
     ## Summary
     <One or two sentences: what this is and what you need to do.>
 
@@ -249,7 +246,9 @@ Example: file a P1 human TASK directly with bd create
     ## What unblocks me when this returns
     <concrete artifact>
     RUNBOOK
-    )"
+
+(Not raw 'bd create': the guard hook 'wyk init' installs blocks it for
+agents, and it skips the runbook check and the session stamp.)
 
 Example: file a human QUESTION
 ------------------------------
@@ -500,7 +499,10 @@ func conventionsStructured() conventionsJSON {
 		{Status: "pinned", When: "persistent; stays open indefinitely (standing instructions, recurring checklists); never a queue entry; `bd close` needs --force"},
 	}
 	c.PreferredCommand = "wyk handoff <id>   (or 'wyk handoff -create \"<title>\"' to file + hand off in one step)"
-	c.BdCreateExample = `bd create --priority=1 --type=task --labels="human,src:agent" --title="<imperative>" --description="<runbook with required sections>"`
+	// The key keeps its name for consumers; the value is the command an
+	// agent can actually run. Raw `bd create` is blocked by the guard hook
+	// `wyk init` installs.
+	c.BdCreateExample = `wyk handoff -create "<imperative>" -priority 1 -file <runbook with required sections>`
 	// Summary leads: the human reads what this is and what to do before
 	// any of the agent's justification.
 	summary := runbookSection{
