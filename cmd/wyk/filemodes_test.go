@@ -51,10 +51,13 @@ func TestConfigStateAndLogFilesAreOwnerOnly(t *testing.T) {
 				sub = "existing"
 			}
 			path := filepath.Join(dir, sub, "wyk", name)
+			// Always: openPrivateLog does not create its directory (its
+			// callers do), and the map is walked in random order, so the
+			// log writer may be the first to reach an empty directory.
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
 			if existing {
-				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-					t.Fatal(err)
-				}
 				if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
 					t.Fatal(err)
 				}
