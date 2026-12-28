@@ -117,7 +117,12 @@ func runRegistryAdd(args []string) int {
 		fmt.Fprintln(os.Stderr, "wyk registry add:", err)
 		return 1
 	}
-	root, ok := findBeadsRoot(dir)
+	// workspaceRoot, not findBeadsRoot: a linked git worktree resolves
+	// to its main checkout, the workspace bd actually writes to. That
+	// covers a worktree with no .beads/ of its own (bd works there, so
+	// this must not refuse) and one carrying tracked .beads/ files
+	// (which must not become a second entry for the same database).
+	root, ok := workspaceRoot(dir)
 	if !ok {
 		// Refuse rather than register a directory the multi-repo views
 		// would then fail to query on every refresh. Name the remedy.
@@ -130,6 +135,9 @@ func runRegistryAdd(args []string) int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "wyk registry add:", err)
 		return 1
+	}
+	if main, wt, isWT := mainWorkspace(dir); isWT && main == root {
+		fmt.Printf("%s is a linked git worktree of %s; the workspace is the main checkout\n", wt, main)
 	}
 	if reg.Has(root) {
 		fmt.Printf("already registered: %s (%s)\n", root, regPath)
