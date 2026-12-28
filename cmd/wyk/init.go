@@ -578,7 +578,7 @@ func installPostCommitHook(repoRoot string, opts hookInstallOpts) int {
 	// coreHooksPath gates the out-of-repo check so a normal worktree
 	// (whose shared hooks legitimately live outside the worktree root,
 	// but with no core.hooksPath set) isn't mistaken for a redirect.
-	if _, set := coreHooksPath(repoRoot); set && !pathWithin(repoRoot, filepath.Dir(hookPath)) {
+	if _, set := coreHooksPath(repoRoot); set && !hooksDirInRepo(repoRoot, filepath.Dir(hookPath)) {
 		warnStaleHooksPathRedirect(repoRoot, filepath.Dir(hookPath), opts)
 		return 0
 	}
@@ -1435,6 +1435,25 @@ func pathWithin(parent, child string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
+// hooksDirInRepo reports whether hooksDir belongs to the repository
+// checked out at repoRoot: inside repoRoot, or, when repoRoot is a
+// linked git worktree, inside its main checkout. core.hooksPath is
+// shared by every worktree of a repository, and `bd init` points it at
+// the main checkout's .beads/hooks; from a worktree that path is outside
+// the worktree's own root but is neither stale nor foreign. Calling it
+// stale told the user to `git config --unset core.hooksPath`, which
+// edits the shared config and turns the hooks off for the main checkout
+// and every worktree (would-you-kindly-grn9).
+func hooksDirInRepo(repoRoot, hooksDir string) bool {
+	if pathWithin(repoRoot, hooksDir) {
+		return true
+	}
+	if main, _, ok := mainCheckout(repoRoot); ok {
+		return pathWithin(main, hooksDir)
+	}
+	return false
+}
+
 // hooksPathRedirect classifies how git's core.hooksPath affects the
 // post-commit hook wyk installs in .git/hooks. Returns redirected = true
 // when git will run hooks from somewhere wyk's hook is NOT, plus enough
@@ -1452,7 +1471,7 @@ func hooksPathRedirect(repoDir string) (active string, redirected, insideRepo, w
 		return hp, true, false, false, false
 	}
 	activeDir := filepath.Dir(activePost)
-	insideRepo = pathWithin(repoDir, activeDir)
+	insideRepo = hooksDirInRepo(repoDir, activeDir)
 	if body, rerr := os.ReadFile(activePost); rerr == nil {
 		if bytes.Contains(body, []byte(hookMarker)) {
 			wykHookActive = true
