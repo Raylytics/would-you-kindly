@@ -181,10 +181,19 @@ jobs:
         env:
           TITLE: ${{ github.event.pull_request.title }}
         run: |
-          pattern='^(feat|fix|perf|refactor|style|docs|test|build|ci|chore|revert)(\([a-z0-9-]+\))?!?: .{1,60}$'
-          if printf '%s\n' "$TITLE" | grep -Eq "$pattern"; then
-            echo "ok: $TITLE"
-          else
+          # The same two rules the local commit-msg hooks apply to a commit
+          # subject (.pre-commit-config.yaml: conventional-pre-commit and
+          # subject-72), because the title becomes the squash commit's
+          # subject. This used to allow 60 characters after the prefix,
+          # which matched neither: a subject the hook accepted could fail
+          # here (would-you-kindly#113).
+          pattern='^(feat|fix|perf|refactor|style|docs|test|build|ci|chore|revert)(\([a-z0-9-]+\))?!?: .+$'
+          if ! printf '%s\n' "$TITLE" | grep -Eq "$pattern"; then
             echo "::error::PR title must match $pattern (it becomes the squash commit subject)"
             exit 1
           fi
+          if [ "${#TITLE}" -gt 72 ]; then
+            echo "::error::PR title is ${#TITLE} characters; the limit is 72, as for a commit subject"
+            exit 1
+          fi
+          echo "ok: $TITLE"
