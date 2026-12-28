@@ -264,8 +264,16 @@ auto-merge armed — the `main` ruleset accepts nothing else — waits for
 CI to merge it, then pushes the signed `vX.Y.Z` tag at the merge commit.
 The `release` workflow runs on the tag. Before it reads any secret it
 checks that the tag is an annotated, verified signed tag on a commit
-that is on `main`, and stops if not (a tag pushed by hand on some other
-commit, or unsigned, publishes nothing). It then proves the
+that is on `main`, and stops if not. This catches mistakes, such as a
+tag pushed by hand on a feature branch or left unsigned. It does not stop
+someone with write access who means to bypass it: the workflow file is
+read from the tagged commit, so they can tag a commit whose copy has no
+such step, and any collaborator's own registered key counts as a valid
+signature. What stops that is repository settings: a tag ruleset for
+`v*`, and the `release` environment holding the tap token behind a
+required reviewer. Until both exist (would-you-kindly-incg.1), treat
+write access to this repo as the ability to publish a release. It then
+proves the
 `HOMEBREW_TAP_GITHUB_TOKEN` secret can read and push to the tap repo,
 and goreleaser (pinned to an exact version) builds the archives, creates
 the GitHub release with the `CHANGELOG.md` section as its notes, and

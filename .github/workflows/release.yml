@@ -52,18 +52,18 @@ jobs:
 
       # Refuse a tag that did not come out of the release process, before
       # any secret is read. A tag push is not covered by the `main` branch
-      # ruleset, so without this anyone with write access could tag a
-      # commit that never passed review and have it built, published and
-      # served by the Homebrew tap. scripts/release.sh tags the merge
-      # commit on main with `git tag -s`, so both checks pass for a real
-      # release:
+      # ruleset, so a tag pushed by mistake on a commit that never passed
+      # review would otherwise be built, published and served by the
+      # Homebrew tap. scripts/release.sh tags the merge commit on main
+      # with `git tag -s`, so both checks pass for a real release:
       #   1. the tagged commit is on main;
       #   2. the tag is annotated, names itself and this commit, and
       #      GitHub reports its signature valid.
       #
       # This guards against mistakes, not against someone who controls the
       # tagged commit: the workflow file is read from that commit, so they
-      # can delete this step. What stops them is outside the repo content:
+      # can delete this step, and any collaborator's own registered key
+      # gives a valid signature. What stops them is outside the repo content:
       # a tag ruleset for v* and the `release` environment with a required
       # reviewer holding the tap token (would-you-kindly-incg.1).
       - name: Verify the tag is a signed tag on main
