@@ -43,7 +43,8 @@ an error, the issue silently never gets filed. (--add-label/--remove-label
 DO exist on 'bd update' — for existing issues only.)
 
   - Tasks for a HUMAN    → --labels="human,src:agent"
-                           (these surface in the TUI's 'h' view and in 'wyk --probe')
+                           (these surface in the TUI's human view -- 'tab' cycles to it, or start with
+                           'wyk -preset human' -- and in 'wyk --probe')
   - Tasks the AGENT owns → --labels="src:agent" only
   - Another AGENT's work → --labels="agent-handoff,src:agent" (badge OTHER-AGENT):
                            a different agent is working it; do NOT interfere,
@@ -84,7 +85,7 @@ Claims are expiring leases (several agents, one workspace, wyk-contract/v4)
 
 Work on your own git branch, and check work out before starting it:
 
-    wyk next -claim          # inbox → ready → lapsed claims; claims the top pick
+    wyk next -claim          # what you already hold → inbox → ready → lapsed claims; claims the top pick
     wyk claim <id>           # claim a specific issue (exit 3: another agent holds it)
     wyk claim -renew         # keep everything you hold alive
     wyk claim -release <id>  # give it back
@@ -147,9 +148,10 @@ use each:
                  marker for hook-driven agent work. Treat like
                  in_progress belonging to someone else; excluded
                  from 'bd ready' and the wyk inbox.
-  - blocked      waiting on another tracked bd issue. Use
-                 '--add-dependency <other-id>' so the blocker is
-                 explicit; the dependency closes → this unblocks.
+  - blocked      waiting on another tracked bd issue. Record it with
+                 'bd dep add <id> <blocker-id> --dolt-auto-commit=on'
+                 so the blocker is explicit; the dependency closes →
+                 this unblocks. (There is no --add-dependency flag.)
   - deferred     waiting on a subsystem that hasn't stabilised
                  yet. Use this when the task is real but
                  prematurely actionable — screenshots of a WIP
@@ -466,9 +468,9 @@ type runbookSection struct {
 func conventionsStructured() conventionsJSON {
 	var c conventionsJSON
 	c.HandoffHook = handoffHookStructured(newHandoffHookDispatcher().Config)
-	c.Labels.Human = "task is for a human to act on; surfaced in TUI 'h' view and 'wyk --probe'"
+	c.Labels.Human = "task is for a human to act on; surfaced in the TUI's human view (`tab` cycles to it, or `wyk -preset human`) and 'wyk --probe'"
 	c.Labels.SrcAgent = "filed by an agent (provenance); persists across the back-and-forth"
-	c.Labels.SrcHuman = "filed by a human (provenance); applied by the TUI's N quick-add and wyk handoff -create when stdin is absent"
+	c.Labels.SrcHuman = "filed by a human (provenance); applied by the TUI's N quick-add. wyk handoff -create always applies src:agent"
 	c.Labels.AgentHandoff = "another agent is working this task; THIS agent must not interfere (badge OTHER-AGENT). A human orchestrates the coordination; excluded from the agent inbox query"
 	c.Queries.HumanTasks = humanTasksQuery
 	c.Queries.AgentInbox = agentInboxQuery
@@ -488,9 +490,14 @@ func conventionsStructured() conventionsJSON {
 	c.Statuses = []statusGuidance{
 		{Status: "open", When: "actionable now; default for newly-filed issues"},
 		{Status: "in_progress", When: "someone has claimed it; set via `wyk claim` (an expiring lease) or `bd update --claim`, both of which also assign"},
-		{Status: "blocked", When: "waiting on another tracked bd issue; pair with `--add-dependency <id>`"},
+		{Status: "blocked", When: "waiting on another tracked bd issue; record it with `bd dep add <id> <blocker-id> --dolt-auto-commit=on`"},
 		{Status: "deferred", When: "waiting on a subsystem that hasn't stabilised yet (WIP UI, redesigned API, etc.); hidden from `bd ready` and the TUI's `ready` preset"},
 		{Status: "closed", When: "done; the post-commit hook auto-closes from `Closes:`/`Fixes:`/`Resolves:` trailers"},
+		// The two below were documented in the prose only. They are
+		// appended, not placed in lifecycle order, because consumers may
+		// index the first five.
+		{Status: "hooked", When: "attached to an agent's hook (bd's in-flight marker for hook-driven work); treat like in_progress belonging to someone else; excluded from `bd ready` and the wyk inbox"},
+		{Status: "pinned", When: "persistent; stays open indefinitely (standing instructions, recurring checklists); never a queue entry; `bd close` needs --force"},
 	}
 	c.PreferredCommand = "wyk handoff <id>   (or 'wyk handoff -create \"<title>\"' to file + hand off in one step)"
 	c.BdCreateExample = `bd create --priority=1 --type=task --labels="human,src:agent" --title="<imperative>" --description="<runbook with required sections>"`

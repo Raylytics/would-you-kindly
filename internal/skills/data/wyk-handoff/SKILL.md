@@ -34,8 +34,7 @@ as the runbook.
 
 ## Hand off
 
-Flags go before the issue id (Go flag parsing stops at the first
-positional arg):
+Flags may come before or after the issue id:
 
 - Existing issue, runbook from a file or stdin:
 

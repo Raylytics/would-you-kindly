@@ -10,7 +10,7 @@ own repo after `wyk init`.
 flowchart LR
     A[Agent session<br/>Claude Code] -- "wyk create …" --> B[(bd issue<br/>src:agent · session:…)]
     A -- "wyk handoff -create …<br/>runbook on stdin" --> H[(bd issue<br/>human · src:agent)]
-    H -- "wyk / h" --> U[Human in the TUI]
+    H -- "wyk / tab" --> U[Human in the TUI]
     U -- "a: close" --> Done((closed))
     U -- "H: bounce back" --> I[wyk inbox]
     I -- "Stop hook /<br/>session start" --> A

@@ -47,12 +47,14 @@ For every open issue, assign a verdict and the bd action it implies:
 - **mis-scoped / too big** — split into focused issues.
 - **duplicate** — `bd supersede <dup> --with=<keep> --dolt-auto-commit=on`.
 - **wrong status** — open vs blocked vs deferred. Add the real blocker
-  (`bd dep add <id> <blocker>`) or `bd defer <id> --until "…"`.
+  (`bd dep add <id> <blocker> --dolt-auto-commit=on`) or
+  `bd defer <id> --until "…" --dolt-auto-commit=on`.
 - **should-be-human** — an AGENT-badged task whose next step actually
   requires a human (it defaulted to AGENT because it was never handed
   off). Hand it off: `wyk handoff <id>` (sets `human` → HUMAN).
-- **missing** — work you know is needed but isn't filed → `bd create …
+- **missing** — work you know is needed but isn't filed → `wyk create …
   --labels src:agent` (or `wyk handoff -create` if it's a human task).
+  Not raw `bd create`: the guard hook `wyk init` installs blocks it.
 
 ## 3. Check the plan's coherence
 
@@ -65,4 +67,4 @@ decompose into the right children.
 Produce a concise per-issue report: `id → verdict → proposed action`.
 Apply the changes (closes / updates / deps / defers / new issues) once
 the user confirms, respecting `--dolt-auto-commit=on` and the status
-lifecycle in `docs/CONTRACT.md`.
+lifecycle that `wyk conventions` prints.

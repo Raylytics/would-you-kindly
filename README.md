@@ -85,7 +85,7 @@ printf '## Steps\n1. rotate it\n2. paste it into op://…\n3. Close this issue w
   | wyk handoff -create "Rotate the staging DB password" -priority 1
 # created would-you-kindly-2oa — "Rotate the staging DB password"
 # handed would-you-kindly-2oa to human (78-byte runbook)
-wyk                                                  # the TUI; press h
+wyk -preset human                                    # the TUI's human view (tab cycles the views)
 ```
 
 The human view shows that one row with a `HUMAN` badge; the runbook is
