@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -209,17 +211,18 @@ func TestRunHookAgentNudge_BlockDedupAllow(t *testing.T) {
 
 	var inbox []beads.Issue
 	old := nudgeFetchInbox
-	nudgeFetchInbox = func() ([]beads.Issue, error) { return inbox, nil }
+	nudgeFetchInbox = func(bool, string) ([]beads.Issue, error) { return inbox, nil }
 	defer func() { nudgeFetchInbox = old }()
 	// The lease heartbeat runs on every non-looping turn (wyk-contract/v4);
 	// count it rather than let it reach bd.
 	renewals := 0
 	oldRenew := nudgeRenewLeases
-	nudgeRenewLeases = func(session string) {
+	nudgeRenewLeases = func(session string, _ bool, _ string) []subError {
 		if session == "" {
 			t.Error("the heartbeat must receive the hook payload's session_id")
 		}
 		renewals++
+		return nil
 	}
 	defer func() { nudgeRenewLeases = oldRenew }()
 
@@ -297,5 +300,122 @@ func TestPruneOldNudgeState(t *testing.T) {
 	}
 	if _, err := os.Stat(fresh); err != nil {
 		t.Errorf("fresh file should survive; stat err = %v", err)
+	}
+}
+
+// stubNudge replaces the hook's bd seams and clock, recording whether
+// each call was registry-wide. renewErrs is what the heartbeat reports.
+type stubNudge struct {
+	now                  time.Time
+	inbox                []beads.Issue
+	renewErrs            []subError
+	inboxWide, renewWide []bool
+}
+
+func (s *stubNudge) install(t *testing.T) {
+	t.Helper()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("WYK_AGENT_IDENTITY", "")
+	t.Setenv("WYK_CLAIM_TTL", "")
+	oldFetch, oldRenew, oldNow := nudgeFetchInbox, nudgeRenewLeases, nudgeNow
+	t.Cleanup(func() { nudgeFetchInbox, nudgeRenewLeases, nudgeNow = oldFetch, oldRenew, oldNow })
+	nudgeNow = func() time.Time { return s.now }
+	nudgeFetchInbox = func(wide bool, _ string) ([]beads.Issue, error) {
+		s.inboxWide = append(s.inboxWide, wide)
+		return s.inbox, nil
+	}
+	nudgeRenewLeases = func(_ string, wide bool, _ string) []subError {
+		s.renewWide = append(s.renewWide, wide)
+		return s.renewErrs
+	}
+}
+
+func (s *stubNudge) turn(t *testing.T, payload string) string {
+	t.Helper()
+	return captureStdout(t, func() {
+		if code := runHookAgentNudge(strings.NewReader(payload)); code != 0 {
+			t.Fatalf("exit %d, want 0", code)
+		}
+	})
+}
+
+// The registry-wide work runs on a session's first turn and then on a
+// cadence, not on every turn (would-you-kindly-uq8c): 5 minutes for the
+// inbox, a quarter of the lease TTL (30 minutes at the default 2h) for
+// the heartbeat. Every other turn covers only the session's workspace.
+func TestRunHookAgentNudge_RegistrySweepIsRateLimited(t *testing.T) {
+	s := &stubNudge{now: time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)}
+	s.install(t)
+	start := s.now
+	for _, after := range []time.Duration{0, time.Minute, 4 * time.Minute, 6 * time.Minute, 7 * time.Minute, 31 * time.Minute, 32 * time.Minute} {
+		s.now = start.Add(after)
+		s.turn(t, `{"session_id":"s1","cwd":"/repo"}`)
+	}
+	wantInbox := []bool{true, false, false, true, false, true, false}
+	wantRenew := []bool{true, false, false, false, false, true, false}
+	if fmt.Sprint(s.inboxWide) != fmt.Sprint(wantInbox) {
+		t.Errorf("inbox sweeps = %v, want %v", s.inboxWide, wantInbox)
+	}
+	if fmt.Sprint(s.renewWide) != fmt.Sprint(wantRenew) {
+		t.Errorf("renewal sweeps = %v, want %v", s.renewWide, wantRenew)
+	}
+
+	// Another session keeps its own cadence: its first turn sweeps.
+	s.turn(t, `{"session_id":"s2","cwd":"/repo"}`)
+	if n := len(s.inboxWide); !s.inboxWide[n-1] || !s.renewWide[n-1] {
+		t.Error("a new session's first turn should sweep every repo")
+	}
+}
+
+// A failed renewal used to be discarded. It is reported once per repo
+// per session, as a systemMessage that does not block the stop, and it
+// rides along when the same turn does block.
+func TestRunHookAgentNudge_ReportsRenewalFailureOnce(t *testing.T) {
+	s := &stubNudge{now: time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)}
+	s.install(t)
+	s.renewErrs = []subError{{repo: "alpha", err: errors.New("bd timed out \x1b[31m")}}
+
+	out := s.turn(t, `{"session_id":"s1"}`)
+	if !strings.Contains(out, `"systemMessage"`) || !strings.Contains(out, "alpha: bd timed out") || strings.Contains(out, `"decision"`) {
+		t.Fatalf("first failure should be reported without blocking; got %q", out)
+	}
+	if strings.Contains(out, "\\u001b") {
+		t.Errorf("the error text must be sanitized; got %q", out)
+	}
+	if out := s.turn(t, `{"session_id":"s1"}`); strings.TrimSpace(out) != "" {
+		t.Errorf("the same repo's failure must not repeat; got %q", out)
+	}
+
+	// A second repo fails on a turn that also has fresh inbox work: one
+	// output, blocking, carrying the new failure only.
+	s.renewErrs = append(s.renewErrs, subError{repo: "beta", err: errors.New("locked")})
+	s.inbox = []beads.Issue{{ID: "x", Priority: 1, Title: "rotate"}}
+	out = s.turn(t, `{"session_id":"s1"}`)
+	if !strings.Contains(out, `"decision":"block"`) || !strings.Contains(out, "beta: locked") || strings.Contains(out, "alpha") {
+		t.Errorf("blocking turn should carry only the new failure; got %q", out)
+	}
+}
+
+func TestNudgeSubs_NarrowIsTheCwdWorkspace(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	a, b := mkWorkspace(t), mkWorkspace(t)
+	for _, root := range []string{a, b} {
+		if code := runRegistry([]string{"add", root}); code != 0 {
+			t.Fatalf("registry add exit %d", code)
+		}
+	}
+	deep := filepath.Join(b, "x", "y")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if subs := nudgeSubs(false, deep); len(subs) != 1 || subs[0].client.Dir != b {
+		t.Errorf("narrow from inside b = %+v, want the single workspace %s", subs, b)
+	}
+	if subs := nudgeSubs(false, t.TempDir()); len(subs) != 0 {
+		t.Errorf("narrow from outside every workspace = %+v, want none", subs)
+	}
+	if subs := nudgeSubs(true, deep); len(subs) != 2 {
+		t.Errorf("wide = %d subs, want both registered repos", len(subs))
 	}
 }
