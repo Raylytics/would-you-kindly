@@ -293,6 +293,66 @@ func TestDetailNote_FailureRollsBackOptimisticAppend(t *testing.T) {
 	if !strings.Contains(m.status, "failed") {
 		t.Errorf("failed note should surface a failure banner; got %q", m.status)
 	}
+	// The banner has to be on screen, not only in the model: the detail
+	// view once never painted it (would-you-kindly-n6a4).
+	if view := m.View(); !strings.Contains(view, "failed") {
+		t.Errorf("the detail view should paint the failure banner; view:\n%s", view)
+	}
+}
+
+func TestDetailView_PaintsStatusWithoutGrowing(t *testing.T) {
+	s := &stubMutator{stubSource: stubSource{issues: sampleIssues()}}
+	m := enterDetailWithMutator(t, s)
+	model, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m = model.(Model)
+	plain := strings.Count(m.View(), "\n")
+
+	m.setStatus("deferred a-1 until tomorrow")
+	view := m.View()
+	if !strings.Contains(view, "deferred a-1 until tomorrow") {
+		t.Fatalf("status banner not painted in the detail view:\n%s", view)
+	}
+	if got := strings.Count(view, "\n"); got != plain {
+		t.Errorf("view is %d lines with a banner, %d without: the body should give up a row", got, plain)
+	}
+
+	// The next keypress clears it, as in the list.
+	model, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	m = model.(Model)
+	if m.status != "" || strings.Contains(m.View(), "deferred a-1") {
+		t.Errorf("a detail keypress should clear the banner; status=%q", m.status)
+	}
+}
+
+func TestDetailMsg_FailedFetchIsShown(t *testing.T) {
+	src := &stubSource{issues: sampleIssues()}
+	m := applyFetched(New(src), src)
+	m.mode = modeDetail
+	m.detailIssue = beads.Issue{ID: "a-1", Title: "t"}
+
+	// A failure for some other issue (the user moved on) is ignored.
+	model, _ := m.Update(detailMsg{id: "a-2", err: errors.New("bd show timed out")})
+	m = model.(Model)
+	if m.status != "" {
+		t.Errorf("a failed fetch for another issue must not raise a banner; got %q", m.status)
+	}
+
+	model, _ = m.Update(detailMsg{id: "a-1", err: errors.New("bd show timed out")})
+	m = model.(Model)
+	if view := m.View(); !strings.Contains(view, "could not load the full issue") || !strings.Contains(view, "bd show timed out") {
+		t.Errorf("a failed fetch for the issue on screen should be shown; view:\n%s", view)
+	}
+	if m.detailIssue.ID != "a-1" {
+		t.Error("a failed fetch must leave the issue on screen in place")
+	}
+
+	// The error text can carry bd's output: no escape sequence may reach
+	// the banner, which the list's chrome renders as it is.
+	model, _ = m.Update(detailMsg{id: "a-1", err: errors.New("bad \x1b[31mred\x1b]0;title\x07 output")})
+	m = model.(Model)
+	if strings.ContainsAny(m.status, "\x1b\x07") {
+		t.Errorf("status carries raw control bytes: %q", m.status)
+	}
 }
 
 func TestDetailWrites_ReadOnlyWithoutMutator(t *testing.T) {
