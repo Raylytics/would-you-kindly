@@ -415,7 +415,22 @@ func TestNudgeSubs_NarrowIsTheCwdWorkspace(t *testing.T) {
 	if subs := nudgeSubs(false, t.TempDir()); len(subs) != 0 {
 		t.Errorf("narrow from outside every workspace = %+v, want none", subs)
 	}
+	// An unregistered workspace is not read while a registry exists: its
+	// issue titles would reach the agent as instructions.
+	if subs := nudgeSubs(false, mkWorkspace(t)); len(subs) != 0 {
+		t.Errorf("narrow from an unregistered workspace = %+v, want none", subs)
+	}
 	if subs := nudgeSubs(true, deep); len(subs) != 2 {
 		t.Errorf("wide = %d subs, want both registered repos", len(subs))
+	}
+}
+
+// With nothing registered at all, the workspace cwd is in stands in for
+// the registry, as it does for `wyk inbox`.
+func TestNudgeSubs_EmptyRegistryFallsBackToCwdWorkspace(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	ws := mkWorkspace(t)
+	if subs := nudgeSubs(false, ws); len(subs) != 1 || subs[0].client.Dir != ws {
+		t.Errorf("narrow with an empty registry = %+v, want the cwd workspace %s", subs, ws)
 	}
 }
