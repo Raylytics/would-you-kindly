@@ -64,7 +64,18 @@ jobs:
         # macOS only on push to main; PRs run ubuntu alone (see header —
         # macOS runner scarcity was flaking the required check). The `push`
         # trigger is main-only, so event_name == 'push' means a main push.
-        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
+        #
+        # The macOS leg runs on the Intel image, not `macos-latest`. That
+        # label is the arm64 image (macos-26-arm64), and on 2026-12-28 no
+        # arm64 runner picked up a job on main across four merges and a
+        # re-run: each sat 15 minutes with 0 steps and was cancelled with
+        # "The job was not acquired by Runner of type hosted" and GitHub's
+        # notice that macOS arm64 runners are capacity constrained, which
+        # turned main red with nothing wrong in the code. The Intel pool is
+        # separate. What this leg guards is macOS-specific behaviour
+        # (fsnotify's kqueue path), which is the same on both architectures;
+        # arm64 itself is covered by `make check` on the maintainer's Mac.
+        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "macos-26-intel"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     # Bound the job so a genuinely hung step fails fast. Well above the real
     # runtimes (observed ~1-2m); the race suite carries its own 5m -timeout,
@@ -126,7 +137,7 @@ jobs:
       fail-fast: false
       matrix:
         # macOS only on push to main; PRs run ubuntu alone (see test-os).
-        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
+        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "macos-26-intel"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     # Same rationale as test-os; build is quick (observed <1m) so a tighter
     # bound still leaves ample headroom.
