@@ -102,4 +102,7 @@ Then run the project's quality gates and follow its commit conventions
 
 Run `wyk conventions` for the full text. In short: agent-filed issues
 carry `src:agent`; an issue for a human also carries `human`; the
-agent inbox is `src:agent AND NOT human AND status != closed`.
+agent inbox is `src:agent` issues that are workable now: not `human`,
+not `agent-handoff`, not closed, blocked, deferred or hooked, and not
+deferred to a later date. Read it with `wyk inbox`, not a hand-written
+query.

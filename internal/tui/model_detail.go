@@ -22,7 +22,11 @@ import (
 
 // detailMsg carries the enriched Issue back from a Detail dispatch.
 // See Update's modeDetail entry branch.
+//
+// id is the issue the fetch was for. A failed fetch returns no issue,
+// so without it a failure cannot be matched to what is on screen.
 type detailMsg struct {
+	id    string
 	issue beads.Issue
 	err   error
 }
@@ -209,7 +213,7 @@ func (m Model) detailEnrichCmd(target beads.Issue) tea.Cmd {
 		t := target
 		cmds = append(cmds, func() tea.Msg {
 			full, err := d.Detail(context.Background(), t)
-			return detailMsg{issue: full, err: err}
+			return detailMsg{id: t.ID, issue: full, err: err}
 		})
 	}
 	if c := m.resolveDetailDeps(target.ID); c != nil {
@@ -797,6 +801,14 @@ func (m Model) viewDetail() string {
 	// m is a value receiver, so mutating detailVP.Height here is
 	// local to this paint.
 	promptBlock, extraRows := m.detailPromptOverlay()
+	// The status banner (write feedback, failures, yank results) is
+	// painted here too. Only the list's chrome drew it, so a banner set
+	// while this view was up was invisible until the user left it: a
+	// failed comment was rolled back and its text vanished with no
+	// explanation (would-you-kindly-n6a4). One row, taken from the body.
+	if m.status != "" {
+		extraRows++
+	}
 	if extraRows > 0 {
 		m.detailVP.Height -= extraRows
 		if m.detailVP.Height < 1 {
@@ -813,6 +825,16 @@ func (m Model) viewDetail() string {
 	b.WriteString(m.detailVP.View())
 
 	b.WriteString("\n")
+	if m.status != "" {
+		// One row exactly: the body gave up one row for it, so a banner
+		// that wrapped would push the footer off the screen.
+		line := sanitizeInline(m.status)
+		if m.width > 0 {
+			line = trunc(line, m.width)
+		}
+		b.WriteString(statusBannerStyle.Render(line))
+		b.WriteString("\n")
+	}
 	if promptBlock != "" {
 		b.WriteString(promptBlock)
 		return b.String()

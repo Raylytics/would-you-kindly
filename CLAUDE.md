@@ -167,7 +167,8 @@ you review the backlog, treat a missing assignee as a defect to fix.
 project, follow the lifecycle documented in `docs/CONTRACT.md` —
 default to `open`, reach for `deferred` when the blocker is "the
 rest of the project hasn't caught up yet", `blocked` (with
-`--add-dependency`) when the blocker is another tracked issue, and
+`bd dep add <id> <blocker-id> --dolt-auto-commit=on`) when the blocker
+is another tracked issue, and
 the `human` label + handoff when a human is genuinely required.
 Holding-open a task that depends on an unstable subsystem clutters
 the ready view and creates false signals about what someone could

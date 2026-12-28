@@ -262,11 +262,16 @@ to see the `CHANGELOG.md` section it will commit). The script lands the
 `chore(release): vX.Y.Z` commit through a pull request with squash
 auto-merge armed — the `main` ruleset accepts nothing else — waits for
 CI to merge it, then pushes the signed `vX.Y.Z` tag at the merge commit.
-The `release` workflow runs on the tag: it first proves the
+The `release` workflow runs on the tag. Before it reads any secret it
+checks that the tag is an annotated, verified signed tag on a commit
+that is on `main`, and stops if not (a tag pushed by hand on some other
+commit, or unsigned, publishes nothing). It then proves the
 `HOMEBREW_TAP_GITHUB_TOKEN` secret can read and push to the tap repo,
-then goreleaser builds the archives, creates the GitHub release with the
-`CHANGELOG.md` section as its notes, and commits the updated cask to
-`raylytics/homebrew-wyk`.
+and goreleaser (pinned to an exact version) builds the archives, creates
+the GitHub release with the `CHANGELOG.md` section as its notes, and
+commits the updated cask to `raylytics/homebrew-wyk`. Last, it publishes
+build provenance for the archives and `checksums.txt`; check a download
+with `gh attestation verify <archive> --repo raylytics/would-you-kindly`.
 
 The macOS legs of `ci` run only on pushes to `main`, and GitHub's macOS
 runner queue sometimes cancels one after about 15 minutes before it runs
@@ -446,9 +451,21 @@ blocks while already continuing from a Stop hook, so it can't loop).
 It fails open: any bd hiccup just allows the stop. Dedup state lives in
 `$XDG_STATE_HOME/wyk/agent-nudge/<session>.json`.
 
+To keep the per-turn cost flat as the registry grows, the hook looks in
+the workspace the session is in on every turn, and across every
+registered repo on the session's first turn and then at most every 5
+minutes. Work bounced back in another repo is still reported, up to 5
+minutes later. (Doing the registry-wide work every turn started dozens
+of bd processes per turn per session; with many sessions open, bd calls
+timed out.)
+
 The same hook is the lease heartbeat: on every turn it renews the
-leases the agent's identity holds, so a working session keeps its
-claims and an abandoned one loses them one TTL later.
+leases the agent's identity holds in the workspace the session is in,
+and every quarter TTL (30 minutes at the default) those it holds in any
+other registered repo, so a working session keeps its claims and an
+abandoned one loses them one TTL later. A renewal that fails is
+reported once per repo per session, as a warning that does not block
+the stop; `wyk claim -renew` retries it.
 
 ### Claude Code skills
 
