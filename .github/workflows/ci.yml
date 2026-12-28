@@ -183,10 +183,15 @@ jobs:
         run: |
           # The same two rules the local commit-msg hooks apply to a commit
           # subject (.pre-commit-config.yaml: conventional-pre-commit and
-          # subject-72), because the title becomes the squash commit's
-          # subject. This used to allow 60 characters after the prefix,
-          # which matched neither: a subject the hook accepted could fail
-          # here (would-you-kindly#113).
+          # subject-72), so a subject the hook accepts is a title this
+          # check accepts. It used to allow 60 characters after the prefix,
+          # which the hook did not (would-you-kindly#113).
+          #
+          # This does NOT keep the subject on main within 72: the squash
+          # merge appends " (#NNN)" to the title, so a 72-character title
+          # lands as 78 or 79. The owner chose to match the hook
+          # (2026-12-28). To bound the subject on main instead, lower the
+          # limit here by the length of that suffix.
           pattern='^(feat|fix|perf|refactor|style|docs|test|build|ci|chore|revert)(\([a-z0-9-]+\))?!?: .+$'
           if ! printf '%s\n' "$TITLE" | grep -Eq "$pattern"; then
             echo "::error::PR title must match $pattern (it becomes the squash commit subject)"
