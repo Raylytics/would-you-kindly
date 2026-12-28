@@ -448,10 +448,6 @@ func crashLogPath() string { return stateFilePath("crash.log") }
 // invocation is appended here regardless of WYK_DEBUG (would-you-kindly-w5bf.6).
 func errorLogPath() string { return stateFilePath("bd-errors.log") }
 
-// recordBDFailure is wired into beads.ErrorSink so every failed bd call
-// leaves a one-line record (timestamp, argv, dir, classified sentinel,
-// error) in the always-on, size-bounded error log — best-effort, never
-// blocking the caller on an I/O hiccup.
 // openPrivateLog opens a wyk log for appending, readable by its owner
 // only. The logs hold bd command lines (issue titles and descriptions
 // among their arguments), working directories and stack traces, which
@@ -467,6 +463,10 @@ func openPrivateLog(path string) (*os.File, error) {
 	return f, nil
 }
 
+// recordBDFailure is wired into beads.ErrorSink so every failed bd call
+// leaves a one-line record (timestamp, argv, dir, classified sentinel,
+// error) in the always-on, size-bounded error log — best-effort, never
+// blocking the caller on an I/O hiccup.
 func recordBDFailure(args []string, dir string, err error) {
 	path := errorLogPath()
 	if e := os.MkdirAll(filepath.Dir(path), 0o700); e != nil {
@@ -800,6 +800,10 @@ func rotateLogIfLarge(path string) {
 	if err != nil || fi.Size() < logMaxBytes() {
 		return
 	}
+	// Tighten before the rename: the rotated generation is never opened
+	// for writing again, so a log an older wyk wrote as 0644 would keep
+	// that mode, with its whole history, until the next rotation.
+	_ = os.Chmod(path, 0o600)
 	_ = os.Rename(path, path+".1")
 }
 

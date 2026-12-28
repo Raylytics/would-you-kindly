@@ -58,8 +58,12 @@ func runBugreport(args []string) int {
 		body, red = redactReport(body, reportPrivateValues())
 	}
 	contents := bugreportContents(body, red, *full)
-	header, rest, _ := strings.Cut(body, "\n")
-	report := header + "\n" + contents + rest
+	// Header and version line first, then the contents list.
+	head, rest := body, ""
+	if i := strings.Index(body, "\n\n"); i >= 0 {
+		head, rest = body[:i+1], body[i+1:]
+	}
+	report := head + contents + rest
 
 	if *outPath != "" {
 		// Before the write: this is what the file will hold.
@@ -79,16 +83,49 @@ func runBugreport(args []string) int {
 }
 
 var (
-	// Userinfo first and on its own: `https://user:token@host` is a
-	// credential whether or not a path follows it.
-	// Greedy to the last @ before the first slash or space: a password
-	// may itself hold @ , ) ' or ", and stopping at one of those would
-	// leave the rest of it in the report. Taking too much is the safe
-	// direction here.
-	reportURLUserinfoRE = regexp.MustCompile(`((?:git\+)?(?:ssh|https?|file)://)[^\s/]*@`)
-	reportRemoteURLRE   = regexp.MustCompile(`((?:git\+)?(?:ssh|https?|file)://[^\s/"',)]*/)[^\s"',)]+`)
-	reportDoltDBRE      = regexp.MustCompile(`(embeddeddolt/)[^\s/"',)]+`)
+	reportURLRE    = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://\S+`)
+	reportDoltDBRE = regexp.MustCompile(`(embeddeddolt/)[^\s/"',)]+`)
 )
+
+// reportHostSchemes are the URL schemes whose authority is a host name,
+// which a triager needs and which names nothing private. For any other
+// scheme (Dolt's aws://[table:bucket]/db, gs://bucket/path, oci://…) the
+// part after :// is itself a bucket or account name, so all of it goes.
+var reportHostSchemes = map[string]bool{
+	"http": true, "https": true, "ssh": true, "git": true,
+	"git+ssh": true, "git+https": true, "git+http": true,
+}
+
+// redactReportURL reduces one URL to scheme://host/<remote>:
+//
+//   - the sign-in part goes, up to the LAST @ before the first slash. A
+//     password may itself hold @ , ) ' or ", and stopping at one of those
+//     would leave the rest of it in the report;
+//   - the path goes, since it names the account and the repository;
+//   - closing punctuation that followed the URL in the text is kept.
+func redactReportURL(u string) string {
+	scheme, rest, _ := strings.Cut(u, "://")
+	authority, path, hasPath := strings.Cut(rest, "/")
+	trail := func(s string) (string, string) {
+		t := strings.TrimRight(s, `"',);.`)
+		return t, s[len(t):]
+	}
+	if !reportHostSchemes[strings.ToLower(scheme)] {
+		_, tail := trail(rest)
+		return scheme + "://<remote>" + tail
+	}
+	if i := strings.LastIndex(authority, "@"); i >= 0 {
+		authority = authority[i+1:]
+	}
+	if !hasPath {
+		host, tail := trail(authority)
+		return scheme + "://" + host + tail
+	}
+	if _, tail := trail(path); path != "" {
+		return scheme + "://" + authority + "/<remote>" + tail
+	}
+	return scheme + "://" + authority + "/"
+}
 
 // reportPrivate is what a default report leaves out.
 type reportPrivate struct {
@@ -193,8 +230,7 @@ func redactReport(s string, pv reportPrivate) (string, reportRedaction) {
 	// Dolt database directory is named after the project, whether or not
 	// that project is registered here. Keep the scheme and host, which
 	// are what a triager needs.
-	s = reportURLUserinfoRE.ReplaceAllString(s, "${1}")
-	s = reportRemoteURLRE.ReplaceAllString(s, "${1}<remote>")
+	s = reportURLRE.ReplaceAllStringFunc(s, redactReportURL)
 	s = reportDoltDBRE.ReplaceAllString(s, "${1}<db>")
 	if len(pv.gitUser) >= 3 && strings.Contains(s, pv.gitUser) {
 		s = strings.ReplaceAll(s, pv.gitUser, "<git-user>")

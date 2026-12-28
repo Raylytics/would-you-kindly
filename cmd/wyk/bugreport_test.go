@@ -313,3 +313,52 @@ func TestRedactReport_URLCredentialsWithPunctuation(t *testing.T) {
 		}
 	}
 }
+
+// Every URL scheme is reduced, not only the ones git uses: a Dolt remote
+// may be a bucket, whose name is as private as a repository path.
+func TestRedactReport_OtherURLSchemes(t *testing.T) {
+	in := strings.Join([]string{
+		"origin aws://[acme-table:acme-bucket]/billing",
+		"backup gs://acme-backups/dolt/billing,",
+		`"remote": "oci://acme-registry/billing",`,
+		"local file:///Users/pat/work/acme.git",
+		"docs https://example.com/",
+		"see (https://example.com/acme/app).",
+	}, "\n")
+	got, _ := redactReport(in, reportPrivate{})
+	for _, leak := range []string{"acme", "billing", "/Users/pat"} {
+		if strings.Contains(got, leak) {
+			t.Errorf("redacted report still contains %q:\n%s", leak, got)
+		}
+	}
+	for _, want := range []string{
+		"origin aws://<remote>",
+		"backup gs://<remote>,",
+		`"remote": "oci://<remote>",`,
+		"local file://<remote>",
+		"docs https://example.com/",
+		"see (https://example.com/<remote>).",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("redacted report missing %q:\n%s", want, got)
+		}
+	}
+}
+
+// The version is in the report's header, above the contents list.
+func TestRunBugreport_VersionComesBeforeContents(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	got := captureStdout(t, func() {
+		if code := runBugreport([]string{"-tail", "0"}); code != 0 {
+			t.Fatalf("runBugreport exit %d", code)
+		}
+	})
+	if !strings.HasPrefix(got, "# wyk bug report\nversion: ") {
+		t.Errorf("report should open with the header and the version line:\n%.200s", got)
+	}
+	v, c, e := strings.Index(got, "version:"), strings.Index(got, "## contents"), strings.Index(got, "## environment")
+	if v >= c || c >= e {
+		t.Errorf("want version, then contents, then environment; offsets %d, %d, %d", v, c, e)
+	}
+}

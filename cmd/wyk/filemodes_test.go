@@ -81,3 +81,25 @@ func TestConfigStateAndLogFilesAreOwnerOnly(t *testing.T) {
 		t.Errorf("error log mode %o, want 600", got)
 	}
 }
+
+// A log an older wyk wrote as 0644 and that is over the size cap is
+// rotated with its whole history. The rotated file is never written
+// again, so it has to be tightened at rotation.
+func TestRotateLogIfLarge_TightensTheRotatedFile(t *testing.T) {
+	t.Setenv("WYK_LOG_MAX_BYTES", "10")
+	path := filepath.Join(t.TempDir(), "bd-errors.log")
+	if err := os.WriteFile(path, []byte("an old log well over ten bytes\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if logMaxBytes() != 10 {
+		t.Skipf("log cap is %d, not overridable by $WYK_LOG_MAX_BYTES here", logMaxBytes())
+	}
+	rotateLogIfLarge(path)
+	info, err := os.Stat(path + ".1")
+	if err != nil {
+		t.Fatalf("expected a rotated file: %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("rotated log mode %o, want 600", got)
+	}
+}
