@@ -58,13 +58,22 @@ jobs:
       # commit on main with `git tag -s`, so both checks pass for a real
       # release:
       #   1. the tagged commit is on main;
-      #   2. the tag is annotated and GitHub reports its signature valid.
+      #   2. the tag is annotated, names itself and this commit, and
+      #      GitHub reports its signature valid.
+      #
+      # This guards against mistakes, not against someone who controls the
+      # tagged commit: the workflow file is read from that commit, so they
+      # can delete this step. What stops them is outside the repo content:
+      # a tag ruleset for v* and the `release` environment with a required
+      # reviewer holding the tap token (would-you-kindly-incg.1).
       - name: Verify the tag is a signed tag on main
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git fetch --quiet origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+          # Fully qualified refs: a tag or branch named "origin/main" must
+          # not be what the ancestry check resolves.
+          git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
             echo "::error::$GITHUB_REF_NAME points at $GITHUB_SHA, which is not on main — a release is tagged at the merge commit (scripts/release.sh)"
             exit 1
           fi
@@ -72,6 +81,14 @@ jobs:
           type="${ref%% *}"; sha="${ref#* }"
           if [ "$type" != tag ]; then
             echo "::error::$GITHUB_REF_NAME is a lightweight tag — a release tag is annotated and signed (git tag -s -a)"
+            exit 1
+          fi
+          # The signature covers the tag object, so check the object is
+          # this tag on this commit: a validly signed tag object for another
+          # name or commit must not pass by being pointed at from here.
+          bound="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq '.tag + " " + .object.type + " " + .object.sha')"
+          if [ "$bound" != "$GITHUB_REF_NAME commit $GITHUB_SHA" ]; then
+            echo "::error::the tag object behind $GITHUB_REF_NAME says \"$bound\", expected \"$GITHUB_REF_NAME commit $GITHUB_SHA\""
             exit 1
           fi
           verified="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq '(.verification.verified | tostring) + " " + .verification.reason')"
