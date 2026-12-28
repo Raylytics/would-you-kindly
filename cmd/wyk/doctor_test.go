@@ -735,12 +735,56 @@ func TestDoltRemoteCheck(t *testing.T) {
 	}
 }
 
+func TestDoltRemoteCheckProbesEveryRemote(t *testing.T) {
+	out := []byte("origin   git+ssh://git@private.example/o/r.git\nmirror   https://github.com/o/public.git\n")
+	var probed []string
+	c, ok := doltRemoteCheck("repo x", out, nil, func(u string) bool {
+		probed = append(probed, u)
+		return strings.Contains(u, "public")
+	})
+	if !ok || c.status != statusWarn {
+		t.Fatalf("a public second remote should WARN; got ok=%v status=%v", ok, c.status)
+	}
+	if len(probed) != 2 {
+		t.Errorf("probed %v, want both remotes", probed)
+	}
+	if !strings.Contains(c.detail, "mirror") || strings.Contains(c.detail, "private.example") {
+		t.Errorf("detail should name only the public remote: %q", c.detail)
+	}
+	// All private -> PASS that says there is more than one.
+	c, _ = doltRemoteCheck("repo x", out, nil, func(string) bool { return false })
+	if c.status != statusPass || !strings.Contains(c.detail, "+1 more") {
+		t.Errorf("all-private remotes should PASS and count the rest; got %v %q", c.status, c.detail)
+	}
+}
+
+func TestDoltRemoteCheckRedactsCredentials(t *testing.T) {
+	out := []byte("origin   https://ghp_secret:x-oauth@github.com/o/r.git\nalt   git+https://tokenonly@host.example/o/r\n")
+	for _, public := range []bool{false, true} {
+		var probed []string
+		c, _ := doltRemoteCheck("repo x", out, nil, func(u string) bool { probed = append(probed, u); return public })
+		for _, secret := range []string{"ghp_secret", "x-oauth", "tokenonly"} {
+			if strings.Contains(c.detail, secret) || strings.Contains(strings.Join(probed, " "), secret) {
+				t.Errorf("public=%v: %q leaked into detail %q or probe %v", public, secret, c.detail, probed)
+			}
+		}
+	}
+	if got := redactRemoteLine("origin git+ssh://git@github.com/o/r.git"); got != "origin git+ssh://git@github.com/o/r.git" {
+		t.Errorf("the git SSH user should be kept; got %q", got)
+	}
+	if got := redactRemoteLine("origin https://a:b@[bad/o/r"); strings.Contains(got, "a:b") {
+		t.Errorf("an unparseable URL must still be redacted; got %q", got)
+	}
+}
+
 func TestDoltRemoteHTTPS(t *testing.T) {
 	for _, tc := range []struct{ line, want string }{
 		{"origin   git+ssh://git@github.com/o/r.git", "https://github.com/o/r.git"},
 		{"origin ssh://git@example.com:2222/o/r", "https://example.com/o/r"},
 		{"origin git+https://github.com/o/r.git", "https://github.com/o/r.git"},
 		{"backup https://user:pw@host.example/a/b/c.git", "https://host.example/a/b/c.git"},
+		{"origin https://host.example:8443/o/r.git", "https://host.example:8443/o/r.git"},
+		{"origin http://tok@host.example:3000/o/r", "http://host.example:3000/o/r"},
 		{"origin file:///srv/dolt/r", ""},
 		{"origin aws://bucket/db", ""},
 		{"origin https://github.com/", ""},
