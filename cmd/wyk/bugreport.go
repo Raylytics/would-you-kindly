@@ -96,35 +96,51 @@ var reportHostSchemes = map[string]bool{
 	"git+ssh": true, "git+https": true, "git+http": true,
 }
 
-// redactReportURL reduces one URL to scheme://host/<remote>:
+// reportHostRE is a plain host with an optional port: the only form of
+// authority a report shows.
+var reportHostRE = regexp.MustCompile(`^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?$`)
+
+// redactReportURL reduces one URL to scheme://host/<remote>, and to
+// scheme://<remote> whenever it is not certain which part is the host.
 //
-//   - the sign-in part goes, up to the LAST @ before the first slash. A
-//     password may itself hold @ , ) ' or ", and stopping at one of those
-//     would leave the rest of it in the report;
-//   - the path goes, since it names the account and the repository;
-//   - closing punctuation that followed the URL in the text is kept.
+// Pulling a sign-in out of a URL by pattern is where this went wrong
+// three times: a password may hold @ , ) ' " / ? or #, and each rule
+// that stopped at one of them left the rest in the report. So the rule
+// is the other way round. The host is shown only when what is left
+// after the last @ of the authority is a plain host[:port] AND nothing
+// after the authority contains an @ (which would mean the real
+// authority ended later than it looked). Anything else shows no part of
+// the URL but its scheme.
+//
+// Closing punctuation that followed the URL in the text is kept.
 func redactReportURL(u string) string {
 	scheme, rest, _ := strings.Cut(u, "://")
-	authority, path, hasPath := strings.Cut(rest, "/")
-	trail := func(s string) (string, string) {
-		t := strings.TrimRight(s, `"',);.`)
-		return t, s[len(t):]
-	}
+	body := strings.TrimRight(rest, `"',);.`)
+	tail := rest[len(body):]
+	hidden := scheme + "://<remote>" + tail
 	if !reportHostSchemes[strings.ToLower(scheme)] {
-		_, tail := trail(rest)
-		return scheme + "://<remote>" + tail
+		return hidden
+	}
+	authority, after := body, ""
+	if i := strings.IndexAny(body, "/?#"); i >= 0 {
+		authority, after = body[:i], body[i:]
+	}
+	if strings.Contains(after, "@") {
+		return hidden
 	}
 	if i := strings.LastIndex(authority, "@"); i >= 0 {
 		authority = authority[i+1:]
 	}
-	if !hasPath {
-		host, tail := trail(authority)
-		return scheme + "://" + host + tail
+	if !reportHostRE.MatchString(authority) {
+		return hidden
 	}
-	if _, tail := trail(path); path != "" {
-		return scheme + "://" + authority + "/<remote>" + tail
+	switch after {
+	case "":
+		return scheme + "://" + authority + tail
+	case "/":
+		return scheme + "://" + authority + "/" + tail
 	}
-	return scheme + "://" + authority + "/"
+	return scheme + "://" + authority + "/<remote>" + tail
 }
 
 // reportPrivate is what a default report leaves out.

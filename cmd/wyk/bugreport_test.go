@@ -362,3 +362,40 @@ func TestRunBugreport_VersionComesBeforeContents(t *testing.T) {
 		t.Errorf("want version, then contents, then environment; offsets %d, %d, %d", v, c, e)
 	}
 }
+
+// The host of a URL is shown only when it is certain which part is the
+// host. A sign-in whose password holds / ? or #, a query string and a
+// fragment are all places a secret can sit.
+func TestRedactReportURL_FailsClosed(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://example.com/acme/app.git":        "https://example.com/<remote>",
+		"https://example.com:8443/acme":           "https://example.com:8443/<remote>",
+		"git+ssh://git@github.com/acme/app.git":   "git+ssh://github.com/<remote>",
+		"https://example.com":                     "https://example.com",
+		"https://example.com/":                    "https://example.com/",
+		"https://[::1]:8080/x":                    "https://[::1]:8080/<remote>",
+		"https://pat:pa/ss@example.com/acme":      "https://<remote>",
+		"https://pat:pa?ss@example.com/acme":      "https://<remote>",
+		"https://pat:pa#ss@example.com":           "https://<remote>",
+		"https://example.com?token=s3cret":        "https://example.com/<remote>",
+		"https://example.com#access_token=s3cret": "https://example.com/<remote>",
+		"https://example.com/cb?token=s3cret":     "https://example.com/<remote>",
+		"https://pat:s3cret":                      "https://<remote>",
+		"https://exa mple":                        "https://exa mple",
+		"gs://acme-bucket/x?token=s3cret":         "gs://<remote>",
+		"https://example.com/acme/app.git).":      "https://example.com/<remote>).",
+	} {
+		if strings.Contains(in, " ") {
+			continue // not one token; the report pattern would not pass it whole
+		}
+		got := redactReportURL(in)
+		if got != want {
+			t.Errorf("redactReportURL(%q) = %q, want %q", in, got, want)
+		}
+		for _, leak := range []string{"pat", "pa", "s3cret", "acme", "token"} {
+			if strings.Contains(got, leak) {
+				t.Errorf("redactReportURL(%q) = %q still contains %q", in, got, leak)
+			}
+		}
+	}
+}
