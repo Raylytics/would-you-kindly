@@ -190,7 +190,7 @@ func SaveCache(path string, c Cache) error {
 		all.Issues = all.Issues[:cacheMaxIssues]
 		c.All = &all
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("mkdir %s: %w", filepath.Dir(path), err)
 	}
 	b, err := json.Marshal(c)
@@ -218,7 +218,7 @@ func SaveCache(path string, c Cache) error {
 		cleanup()
 		return fmt.Errorf("close %s: %w", tmpPath, err)
 	}
-	if err := os.Chmod(tmpPath, 0o644); err != nil {
+	if err := os.Chmod(tmpPath, 0o600); err != nil {
 		cleanup()
 		return fmt.Errorf("chmod %s: %w", tmpPath, err)
 	}

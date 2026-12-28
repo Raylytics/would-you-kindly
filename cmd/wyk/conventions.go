@@ -9,6 +9,7 @@ import (
 
 	"github.com/raylytics/would-you-kindly/internal/hooks"
 	"github.com/raylytics/would-you-kindly/internal/lease"
+	"github.com/raylytics/would-you-kindly/internal/sanitize"
 )
 
 // agentInboxQuery and humanTasksQuery are the canonical bd query
@@ -336,7 +337,7 @@ label' / 'bd close' does not.
   - '-due <date>' with '-create' sets a deadline the mirror can show.
 
 Payload contract and adapter guide: %s
-`, cfg.Command, events, handoffHookReplayCommand, handoffHookDocsURL)
+`, sanitize.Inline(cfg.Command), events, handoffHookReplayCommand, handoffHookDocsURL)
 	return b.String()
 }
 

@@ -199,10 +199,11 @@ func saveNudgeSweep(path string, st nudgeSweepState) {
 	if err != nil {
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return
 	}
-	_ = os.WriteFile(path, data, 0o644)
+	_ = os.WriteFile(path, data, 0o600)
+	_ = os.Chmod(path, 0o600) // WriteFile keeps an existing file's mode
 }
 
 // newRenewFailures returns a message for the renewal failures not yet
@@ -546,10 +547,11 @@ func saveSurfaced(path string, surfaced map[string]bool) {
 		return
 	}
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return
 	}
-	_ = os.WriteFile(path, data, 0o644)
+	_ = os.WriteFile(path, data, 0o600)
+	_ = os.Chmod(path, 0o600) // WriteFile keeps an existing file's mode
 	pruneOldNudgeState(dir)
 }
 

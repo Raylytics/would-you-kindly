@@ -92,7 +92,7 @@ func (r *Registry) Save(path string) error {
 		r.Version = CurrentVersion
 	}
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("mkdir %s: %w", dir, err)
 	}
 	b, err := json.MarshalIndent(r, "", "  ")
@@ -123,7 +123,7 @@ func (r *Registry) Save(path string) error {
 		cleanup()
 		return fmt.Errorf("close temp %s: %w", tmpPath, err)
 	}
-	if err := os.Chmod(tmpPath, 0o644); err != nil {
+	if err := os.Chmod(tmpPath, 0o600); err != nil {
 		cleanup()
 		return fmt.Errorf("chmod temp %s: %w", tmpPath, err)
 	}
