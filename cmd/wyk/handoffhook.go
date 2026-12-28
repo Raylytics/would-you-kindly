@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -204,7 +205,7 @@ func fireHandoffHook(ctx context.Context, client hookIssueClient, d *hooks.Dispa
 			// so, and give the one-liner that restores the link, because a
 			// bare replay would resend without the ref and risk a duplicate.
 			fmt.Fprintf(errw, "wyk: the handoff hook created the external task (ref %q) but recording that ref on %s failed: %v\n", res.Ref, in.ID, err)
-			fmt.Fprintf(errw, "  Record it by hand: bd update %s --external-ref=%s --dolt-auto-commit=on\n", in.ID, sanitize.Inline(res.Ref))
+			fmt.Fprintf(errw, "  Record it by hand: bd update %s --external-ref=%s --dolt-auto-commit=on\n", in.ID, shellWord(res.Ref))
 			fmt.Fprintf(errw, "  Then, if needed, replay with: %s\n", replayCommand(in))
 			return exitHookFailed
 		}
@@ -224,6 +225,21 @@ func fireHandoffHook(ctx context.Context, client hookIssueClient, d *hooks.Dispa
 	}
 	return 0
 }
+
+// shellWord renders a value from outside wyk (a ref the hook returned, a
+// directory) as one word of a command the user is told to paste: control
+// characters removed, and single-quoted unless it is made only of
+// characters a shell reads literally. Without the quoting, a ref such as
+// `x; rm -rf ~` would be a second command.
+func shellWord(s string) string {
+	s = sanitize.Inline(s)
+	if s != "" && shellSafeWordRE.MatchString(s) {
+		return s
+	}
+	return shellQuote(s)
+}
+
+var shellSafeWordRE = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
 
 // reportHookFailure prints the failure in a shape an agent can act
 // on: what failed, the script's own words, and the exact command
@@ -249,7 +265,7 @@ func reportHookFailure(errw io.Writer, in handoffHookInput, err error, state str
 // in's event, with -C when the original ran against another directory.
 func replayCommand(in handoffHookInput) string {
 	if in.Dir != "" {
-		return fmt.Sprintf("wyk hook dispatch -C %s %s %s", sanitize.Inline(in.Dir), in.Event, in.ID)
+		return fmt.Sprintf("wyk hook dispatch -C %s %s %s", shellWord(in.Dir), in.Event, in.ID)
 	}
 	return fmt.Sprintf("wyk hook dispatch %s %s", in.Event, in.ID)
 }

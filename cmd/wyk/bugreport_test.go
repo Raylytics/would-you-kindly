@@ -185,7 +185,7 @@ func TestRedactReport(t *testing.T) {
 		"bd show <repo-1>-x1y2 in <repo-3>",          // an issue id keeps its suffix
 		"git user.name = <git-user>",
 		"~/.config/wyk/config.json",
-		"git+ssh://git@github.com/<remote>",
+		"git+ssh://github.com/<remote>",
 		"https://example.com:8443/<remote>",
 		"embeddeddolt/<db>",
 		"the api package and the wyk binary", // a short name is not replaced in prose
@@ -251,5 +251,48 @@ func TestRunBugreport_ContentsModeAndFull(t *testing.T) {
 	})
 	if !strings.Contains(full, ws) || !strings.Contains(full, "left out: nothing (-full)") {
 		t.Errorf("-full should keep the repo path and say nothing was left out:\n%s", full)
+	}
+}
+
+// A sign-in in a URL is removed whether or not a path follows it.
+func TestRedactReport_URLCredentials(t *testing.T) {
+	in := "origin https://pat:ghp_tokenvalue@example.com/acme/app.git\nproxy https://pat:hunter2@proxy.example.com\nssh git+ssh://git@github.com/acme/app.git"
+	got, _ := redactReport(in, reportPrivate{})
+	for _, leak := range []string{"ghp_tokenvalue", "hunter2", "pat:", "acme"} {
+		if strings.Contains(got, leak) {
+			t.Errorf("redacted report still contains %q:\n%s", leak, got)
+		}
+	}
+	for _, want := range []string{"https://example.com/<remote>", "https://proxy.example.com", "git+ssh://github.com/<remote>"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("redacted report missing %q:\n%s", want, got)
+		}
+	}
+}
+
+// A registry that cannot be parsed is left out, not pasted verbatim: its
+// paths and names are unknown, so nothing else could hide them.
+func TestRunBugreport_UnparseableRegistryIsOmitted(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if err := os.MkdirAll(filepath.Join(cfg, "wyk"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	broken := `{"version":1,"repos":[{"name":"acme-billing","path":"/work/acme-billing"},]}`
+	if err := os.WriteFile(filepath.Join(cfg, "wyk", "repos.json"), []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := captureStdout(t, func() {
+		if code := runBugreport([]string{"-tail", "0"}); code != 0 {
+			t.Fatalf("runBugreport exit %d", code)
+		}
+	})
+	_, section, _ := strings.Cut(got, "\n## repos.json\n")
+	if strings.Contains(section, "acme-billing") {
+		t.Errorf("an unparseable repos.json must not be pasted into the report:\n%s", section)
+	}
+	if !strings.Contains(got, "could not be parsed, so it is left out") || !strings.Contains(got, "NOT left out") {
+		t.Errorf("the report should say repos.json was omitted and what could not be hidden:\n%s", got)
 	}
 }

@@ -79,8 +79,11 @@ func runBugreport(args []string) int {
 }
 
 var (
-	reportRemoteURLRE = regexp.MustCompile(`((?:git\+)?(?:ssh|https?|file)://(?:[^\s/@]+@)?[^\s/]*/)[^\s"',)]+`)
-	reportDoltDBRE    = regexp.MustCompile(`(embeddeddolt/)[^\s/"',)]+`)
+	// Userinfo first and on its own: `https://user:token@host` is a
+	// credential whether or not a path follows it.
+	reportURLUserinfoRE = regexp.MustCompile(`((?:git\+)?(?:ssh|https?|file)://)[^\s/@"',)]+@`)
+	reportRemoteURLRE   = regexp.MustCompile(`((?:git\+)?(?:ssh|https?|file)://[^\s/"',)]*/)[^\s"',)]+`)
+	reportDoltDBRE      = regexp.MustCompile(`(embeddeddolt/)[^\s/"',)]+`)
 )
 
 // reportPrivate is what a default report leaves out.
@@ -88,6 +91,9 @@ type reportPrivate struct {
 	home    string
 	repos   []registry.Repo
 	gitUser string
+	// reposUnknown: repos.json exists but could not be read or parsed, so
+	// the names and paths in it are not known and cannot be replaced.
+	reposUnknown bool
 }
 
 // reportPrivateValues gathers them from this machine. Each is
@@ -96,8 +102,11 @@ func reportPrivateValues() reportPrivate {
 	var pv reportPrivate
 	pv.home, _ = os.UserHomeDir()
 	if regPath, err := registry.DefaultPath(); err == nil {
-		if reg, err := registry.Load(regPath); err == nil {
+		reg, err := registry.Load(regPath)
+		if err == nil {
 			pv.repos = reg.Repos
+		} else {
+			pv.reposUnknown = true
 		}
 	}
 	pv.gitUser = strings.TrimSpace(gitConfigValue("user.name"))
@@ -110,6 +119,8 @@ type reportRedaction struct {
 	repos   int
 	home    bool
 	gitUser bool
+	// reposOmitted: the repos.json section was dropped (reposUnknown).
+	reposOmitted bool
 }
 
 // redactReport replaces the private values in a rendered report:
@@ -128,6 +139,12 @@ type reportRedaction struct {
 // nothing a path does not already show.
 func redactReport(s string, pv reportPrivate) (string, reportRedaction) {
 	var red reportRedaction
+	if pv.reposUnknown {
+		// Fail closed: a registry that cannot be parsed would otherwise
+		// be pasted verbatim, with every path and name in it.
+		s = dropReportSection(s, "repos.json", "  (could not be parsed, so it is left out; -full includes it as it is)")
+		red.reposOmitted = true
+	}
 	// Placeholders go in as NUL-delimited tokens and are rendered last,
 	// so a repo named "repo" cannot rewrite an earlier <repo-N>.
 	token := func(i int) string { return fmt.Sprintf("\x00%d\x00", i) }
@@ -172,6 +189,7 @@ func redactReport(s string, pv reportPrivate) (string, reportRedaction) {
 	// Dolt database directory is named after the project, whether or not
 	// that project is registered here. Keep the scheme and host, which
 	// are what a triager needs.
+	s = reportURLUserinfoRE.ReplaceAllString(s, "${1}")
 	s = reportRemoteURLRE.ReplaceAllString(s, "${1}<remote>")
 	s = reportDoltDBRE.ReplaceAllString(s, "${1}<db>")
 	if len(pv.gitUser) >= 3 && strings.Contains(s, pv.gitUser) {
@@ -185,6 +203,28 @@ func redactReport(s string, pv reportPrivate) (string, reportRedaction) {
 		}
 	}
 	return s, red
+}
+
+// dropReportSection replaces the body of the "## <name>" section with
+// one marker line.
+func dropReportSection(s, name, marker string) string {
+	lines := strings.Split(s, "\n")
+	var out []string
+	skipping := false
+	for _, line := range lines {
+		if strings.HasPrefix(line, "## ") {
+			skipping = line == "## "+name
+			out = append(out, line)
+			if skipping {
+				out = append(out, marker, "")
+			}
+			continue
+		}
+		if !skipping {
+			out = append(out, line)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // bugreportContents is the list that opens a report: each section with
@@ -223,7 +263,10 @@ func bugreportContents(body string, red reportRedaction, full bool) string {
 		if red.gitUser {
 			out = append(out, "the git user name (shown as <git-user>)")
 		}
-		out = append(out, "remote URL paths and Dolt database names")
+		out = append(out, "sign-in details and paths in remote URLs, and Dolt database names")
+		if red.reposOmitted {
+			out = append(out, "repos.json itself, which could not be parsed. NOT left out: repo paths and names in the other sections, because they are not known; read the doctor section and the log tails before sharing")
+		}
 		fmt.Fprintf(&b, "  left out: %s. -full keeps them.\n", strings.Join(out, "; "))
 	}
 	b.WriteString("  still included: the log tails hold bd command lines, which can carry issue ids, titles and text;\n")

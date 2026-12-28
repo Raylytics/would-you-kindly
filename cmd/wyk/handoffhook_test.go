@@ -501,9 +501,28 @@ func TestFireHandoffHook_EscapesControlCharactersFromTheHook(t *testing.T) {
 	if strings.ContainsAny(got, "\x1b\x07") {
 		t.Errorf("stderr still carries control bytes: %q", got)
 	}
-	for _, want := range []string{"boom", "second line", "wyk hook dispatch -C /tmp/re[31mpo handoff wyk-42"} {
+	for _, want := range []string{"boom", "second line", "wyk hook dispatch -C '/tmp/re[31mpo' handoff wyk-42"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("stderr missing %q: %q", want, got)
+		}
+	}
+}
+
+// A value pasted into a suggested command is one shell word, whatever
+// the hook returned.
+func TestShellWord(t *testing.T) {
+	for in, want := range map[string]string{
+		"basicdo:task:abc": "basicdo:task:abc",
+		"/tmp/repo":        "/tmp/repo",
+		"x; rm -rf ~":      `'x; rm -rf ~'`,
+		"a b":              `'a b'`,
+		"it's":             `'it'\''s'`,
+		"$(id)":            `'$(id)'`,
+		"":                 `''`,
+		"ok\x1b[31m":       `'ok[31m'`,
+	} {
+		if got := shellWord(in); got != want {
+			t.Errorf("shellWord(%q) = %s, want %s", in, got, want)
 		}
 	}
 }
