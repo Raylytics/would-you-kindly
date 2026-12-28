@@ -81,7 +81,11 @@ func runBugreport(args []string) int {
 var (
 	// Userinfo first and on its own: `https://user:token@host` is a
 	// credential whether or not a path follows it.
-	reportURLUserinfoRE = regexp.MustCompile(`((?:git\+)?(?:ssh|https?|file)://)[^\s/@"',)]+@`)
+	// Greedy to the last @ before the first slash or space: a password
+	// may itself hold @ , ) ' or ", and stopping at one of those would
+	// leave the rest of it in the report. Taking too much is the safe
+	// direction here.
+	reportURLUserinfoRE = regexp.MustCompile(`((?:git\+)?(?:ssh|https?|file)://)[^\s/]*@`)
 	reportRemoteURLRE   = regexp.MustCompile(`((?:git\+)?(?:ssh|https?|file)://[^\s/"',)]*/)[^\s"',)]+`)
 	reportDoltDBRE      = regexp.MustCompile(`(embeddeddolt/)[^\s/"',)]+`)
 )

@@ -296,3 +296,20 @@ func TestRunBugreport_UnparseableRegistryIsOmitted(t *testing.T) {
 		t.Errorf("the report should say repos.json was omitted and what could not be hidden:\n%s", got)
 	}
 }
+
+// A password may hold characters that end a URL in prose. None of it may
+// survive, with or without a path after the host.
+func TestRedactReport_URLCredentialsWithPunctuation(t *testing.T) {
+	for _, pw := range []string{"pa,ss", "pa)ss", "pa'ss", `pa"ss`, "p@ss@word"} {
+		for _, tail := range []string{"", "/acme/app.git"} {
+			in := "origin https://pat:" + pw + "@example.com" + tail + " (fetch)"
+			got, _ := redactReport(in, reportPrivate{})
+			if strings.Contains(got, "pat") || strings.Contains(got, "ss") || strings.Contains(got, "word") {
+				t.Errorf("password %q, tail %q: sign-in survived in %q", pw, tail, got)
+			}
+			if !strings.Contains(got, "https://example.com") {
+				t.Errorf("password %q, tail %q: host lost in %q", pw, tail, got)
+			}
+		}
+	}
+}
