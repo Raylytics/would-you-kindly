@@ -148,10 +148,13 @@ vuln:
 # --pre-commit --staged`): right at commit time, but on a clean checkout
 # nothing is staged, so `pre-commit run --all-files` in CI scanned
 # nothing and passed (would-you-kindly-gm39). This is the scan CI runs.
-# It needs full history: a shallow clone scans only what it has.
+# It needs full history, so it refuses a shallow clone: scanning only the
+# commits a shallow checkout has would be the same silent pass again.
 # (The module path is gitleaks' own go.mod name, not its GitHub path.)
 secrets:
 	@if [ -z "$(GITLEAKS_VERSION)" ]; then echo "secrets: no gitleaks rev found in .pre-commit-config.yaml"; exit 1; fi
+	@if [ "$$(git rev-parse --is-shallow-repository 2>/dev/null)" = true ]; then \
+		echo "secrets: this is a shallow clone, so the scan would cover only the commits it has; fetch full history first (git fetch --unshallow, or fetch-depth: 0 in CI)"; exit 1; fi
 	@echo "==> gitleaks $(GITLEAKS_VERSION) (git history)"; go run github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION) git --redact --no-banner
 
 # The full local gate. Runs the same checks as the `test` CI workflow,
