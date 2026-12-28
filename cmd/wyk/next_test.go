@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -155,5 +157,42 @@ func TestRankNext_InboxRowDeferredToLaterIsNotOffered(t *testing.T) {
 	rows, _ := rankNext([]nextFetch{f}, "me", claimNow, time.Hour)
 	if len(rows) != 1 || rows[0].ID != "r1-due" {
 		t.Fatalf("rows=%+v, want only the issue whose defer date has passed", rows)
+	}
+}
+
+func TestClaimScope(t *testing.T) {
+	root := t.TempDir()
+	mk := func(name string) inboxSub {
+		dir := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Join(dir, "sub", "deep"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		c := beads.NewClient()
+		c.Dir = dir
+		return inboxSub{client: c, name: filepath.Base(name)}
+	}
+	a, b := mk("a"), mk("b")
+	nested := mk(filepath.Join("a", "sub"))
+	subs := []inboxSub{a, b, nested}
+
+	// Inside one workspace: only that workspace.
+	got, ok := claimScope(subs, filepath.Join(root, "b"))
+	if !ok || len(got) != 1 || got[0].client.Dir != b.client.Dir {
+		t.Errorf("cwd in b: got ok=%v %d subs", ok, len(got))
+	}
+	// Inside a nested workspace: the most specific one, not its parent.
+	got, ok = claimScope(subs, filepath.Join(root, "a", "sub", "deep"))
+	if !ok || len(got) != 1 || got[0].client.Dir != nested.client.Dir {
+		t.Errorf("cwd in nested workspace should pick it; got ok=%v %+v", ok, got)
+	}
+	// Outside every workspace, or cwd unknown: the configured scope stands.
+	for _, cwd := range []string{root, ""} {
+		if got, ok := claimScope(subs, cwd); ok || len(got) != len(subs) {
+			t.Errorf("cwd %q is in no workspace: got ok=%v %d subs", cwd, ok, len(got))
+		}
+	}
+	// A single source (-C, -repo, cwd scope) has nothing to narrow.
+	if _, ok := claimScope([]inboxSub{a}, a.client.Dir); ok {
+		t.Error("one sub: nothing to narrow")
 	}
 }
