@@ -83,7 +83,7 @@ func TestConventions_StatusGuidancePinned(t *testing.T) {
 	// Pin both the status names and that deferred carries the
 	// "WIP subsystem" guidance that triggered this contract bit.
 	c := conventionsStructured()
-	wantOrder := []string{"open", "in_progress", "blocked", "deferred", "closed"}
+	wantOrder := []string{"open", "in_progress", "blocked", "deferred", "closed", "hooked", "pinned"}
 	if len(c.Statuses) != len(wantOrder) {
 		t.Fatalf("expected %d statuses; got %d", len(wantOrder), len(c.Statuses))
 	}
