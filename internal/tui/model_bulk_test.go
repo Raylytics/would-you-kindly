@@ -604,3 +604,47 @@ func TestBulkClose_BatchPartialFailureRestoresMarks(t *testing.T) {
 		t.Errorf("banner should mention the failure; got %q", m.status)
 	}
 }
+
+// `u` undoes the most recent close. A bulk close is the most recent
+// close and is not undoable, so it must not leave an OLDER single close
+// behind for `u` to reopen (would-you-kindly-5wx5).
+func TestUndo_BulkCloseDropsTheOlderSingleClose(t *testing.T) {
+	s := &stubMutator{stubSource: stubSource{issues: sampleIssues()}}
+	m := applyMutatorFetched(New(s), s)
+	m.lastClosed = beads.Issue{ID: "older-close"}
+
+	model, _ := m.handleBulkWriteResult(bulkWriteMsg{action: "close", total: 2,
+		succeeded: []beads.Issue{{ID: "b"}, {ID: "c"}}})
+	m = model.(Model)
+	if m.lastClosed.ID != "" {
+		t.Errorf("lastClosed = %q after a bulk close, want it cleared", m.lastClosed.ID)
+	}
+
+	// A bulk close where nothing closed leaves the pending undo alone.
+	m.lastClosed = beads.Issue{ID: "older-close"}
+	model, _ = m.handleBulkWriteResult(bulkWriteMsg{action: "close", total: 1,
+		failed: []beads.Issue{{ID: "b"}}, errs: []string{"boom"}})
+	m = model.(Model)
+	if m.lastClosed.ID != "older-close" {
+		t.Errorf("lastClosed = %q after a bulk close that closed nothing, want it kept", m.lastClosed.ID)
+	}
+}
+
+// Reopening some other issue (the detail view's `a` on a closed row)
+// keeps the pending undo; reopening the stored one consumes it.
+func TestUndo_ReopenOfAnotherIssueKeepsThePendingUndo(t *testing.T) {
+	s := &stubMutator{stubSource: stubSource{issues: sampleIssues()}}
+	m := applyMutatorFetched(New(s), s)
+	m.lastClosed = beads.Issue{ID: "a-closed"}
+
+	model, _ := m.handleWriteResult(writeMsg{action: "reopen", id: "x-other", issue: beads.Issue{ID: "x-other"}})
+	m = model.(Model)
+	if m.lastClosed.ID != "a-closed" {
+		t.Errorf("lastClosed = %q after reopening another issue, want a-closed kept", m.lastClosed.ID)
+	}
+	model, _ = m.handleWriteResult(writeMsg{action: "reopen", id: "a-closed", issue: beads.Issue{ID: "a-closed"}})
+	m = model.(Model)
+	if m.lastClosed.ID != "" {
+		t.Errorf("lastClosed = %q after reopening the stored issue, want it cleared", m.lastClosed.ID)
+	}
+}
