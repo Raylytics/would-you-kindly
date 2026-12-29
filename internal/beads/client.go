@@ -176,6 +176,36 @@ func (c *Client) Ready(ctx context.Context) ([]Issue, error) {
 	return parseIssues(out)
 }
 
+// EpicsWithOpenChildren runs `bd epic status --json` and returns the IDs
+// of the open epics that still have a child that is not closed. An epic
+// is a container: while it has open children the work is in them
+// (would-you-kindly-a6xp).
+func (c *Client) EpicsWithOpenChildren(ctx context.Context) (map[string]bool, error) {
+	out, err := c.run(ctx, nil, "epic", "status", "--json")
+	if err != nil {
+		return nil, err
+	}
+	var rows []struct {
+		Epic struct {
+			ID string `json:"id"`
+		} `json:"epic"`
+		Total  int `json:"total_children"`
+		Closed int `json:"closed_children"`
+	}
+	if len(bytes.TrimSpace(out)) > 0 {
+		if err := json.Unmarshal(out, &rows); err != nil {
+			return nil, fmt.Errorf("bd epic status: %w", err)
+		}
+	}
+	busy := map[string]bool{}
+	for _, r := range rows {
+		if r.Epic.ID != "" && r.Total > r.Closed {
+			busy[r.Epic.ID] = true
+		}
+	}
+	return busy, nil
+}
+
 // List runs `bd list --limit=0 --json`, returning all non-closed
 // issues. This is what the "all" preset maps to — the TUI's default
 // view should be "everything you might still need to do", not

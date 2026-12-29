@@ -259,3 +259,33 @@ func TestLeaseBranchDir(t *testing.T) {
 		t.Errorf("no workspace dir (the cwd workspace): got %q, want it left empty", got)
 	}
 }
+
+// An epic with an open child is a container, not work: it is not offered,
+// its children are. One with no open child is offered (someone has to
+// plan or close it), and one I already hold stays visible so I can
+// release it (would-you-kindly-a6xp).
+func TestRankNext_EpicWithOpenChildrenIsNotOffered(t *testing.T) {
+	now := claimNow
+	epic := func(id string) beads.Issue {
+		return beads.Issue{ID: id, Status: "open", Priority: 0, IssueType: "epic"}
+	}
+	held := leased("r1-held-epic", "me", now.Add(time.Hour), 0)
+	held.IssueType = "epic"
+	f := nextFetch{sub: inboxSub{name: "r1"},
+		inProgress: []beads.Issue{held},
+		ready: []beads.Issue{
+			epic("r1-busy-epic"),
+			epic("r1-empty-epic"),
+			{ID: "r1-busy-epic.1", Status: "open", Priority: 2, IssueType: "task", Parent: "r1-busy-epic"},
+		},
+		busyEpics: map[string]bool{"r1-busy-epic": true, "r1-held-epic": true},
+	}
+	rows, _ := rankNext([]nextFetch{f}, "me", now, time.Hour)
+	var ids []string
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+	}
+	if got, want := strings.Join(ids, " "), "r1-held-epic r1-empty-epic r1-busy-epic.1"; got != want {
+		t.Errorf("ranked %q, want %q", got, want)
+	}
+}

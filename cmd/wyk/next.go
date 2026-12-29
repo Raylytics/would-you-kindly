@@ -90,7 +90,11 @@ type nextFetch struct {
 	// inProgress is every claimed issue in the workspace: mine to resume,
 	// others' to skip while live and offer for takeover once lapsed.
 	inProgress []beads.Issue
-	err        error
+	// busyEpics holds the epics that still have an open child. They are
+	// not offered: the work is in the children, and a lease on the
+	// container starts nothing (would-you-kindly-a6xp).
+	busyEpics map[string]bool
+	err       error
 }
 
 // fetchNext pulls the inbox, ready, and in-progress sets from every
@@ -117,10 +121,26 @@ func fetchNext(ctx context.Context, subs []inboxSub) []nextFetch {
 		if f.inProgress, err = retryRead(ctx, s.client.ListInProgress); err != nil {
 			errs = append(errs, fmt.Errorf("in-progress: %w", err))
 		}
+		// Only asked when an epic is a candidate, and best-effort: if bd
+		// cannot say, the epic is offered as before rather than the whole
+		// repo dropped from the ranking.
+		if hasEpic(f.inbox) || hasEpic(f.ready) || hasEpic(f.inProgress) {
+			f.busyEpics, _ = s.client.EpicsWithOpenChildren(ctx)
+		}
 		f.err = errors.Join(errs...)
 		out[i] = f
 	})
 	return out
+}
+
+// hasEpic reports whether any issue in pool is an epic.
+func hasEpic(pool []beads.Issue) bool {
+	for _, i := range pool {
+		if i.IssueType == "epic" {
+			return true
+		}
+	}
+	return false
 }
 
 // rankNext is the pure core: merge the pools into one deduped, ranked
@@ -129,6 +149,8 @@ func fetchNext(ctx context.Context, subs []inboxSub) []nextFetch {
 //   - `human`-labelled (a human's move),
 //   - `agent-handoff` (fenced for another agent, human-orchestrated),
 //   - held by another identity's LIVE lease (the whole point),
+//   - an epic that still has an open child (the work is in the children;
+//     one I already hold is kept, so I can see it and release it),
 //   - closed (defensive: the pools shouldn't contain them).
 //
 // Order: mine → inbox → ready+expired, then priority (P0 first), then
@@ -158,6 +180,9 @@ func rankNext(fetches []nextFetch, me string, now time.Time, ttl time.Duration) 
 				}
 				l := lease.Of(i, now, ttl)
 				if l.State == lease.Live && (me == "" || l.Owner != me) {
+					continue
+				}
+				if src != sourceMine && i.IssueType == "epic" && f.busyEpics[i.ID] {
 					continue
 				}
 				seen[k] = true
