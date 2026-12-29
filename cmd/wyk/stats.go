@@ -191,6 +191,27 @@ func computeStats(all []beads.Issue, now time.Time) Stats {
 	sevenDaysAgo := now.Add(-7 * 24 * time.Hour)
 	thirtyDaysAgo := now.Add(-30 * 24 * time.Hour)
 
+	// An open blocker keeps an issue out of the inbox whatever its stored
+	// status (would-you-kindly-1ifa). The full list carries every issue's
+	// edges and every blocker's status, so no further bd call is needed.
+	// IDs are per repo; a blocker in another workspace is not seen, as in
+	// the TUI's WAITING-ON-HUMAN badge.
+	type repoID struct{ repo, id string }
+	notClosed := make(map[repoID]bool, len(all))
+	for _, i := range all {
+		if i.Status != "closed" {
+			notClosed[repoID{i.Repo, i.ID}] = true
+		}
+	}
+	hasOpenBlocker := func(i beads.Issue) bool {
+		for _, dep := range i.BlockingDependencies() {
+			if notClosed[repoID{i.Repo, dep}] {
+				return true
+			}
+		}
+		return false
+	}
+
 	for _, i := range all {
 		s.ByStatus[i.Status]++
 
@@ -213,10 +234,10 @@ func computeStats(all []beads.Issue, now time.Time) Stats {
 		// carried since contract v2; deferred/hooked joined blocked
 		// in the v3 amendment for bd 1.0.4, would-you-kindly-hxd8).
 		// A defer date still ahead keeps it out too, as in `wyk inbox`
-		// (would-you-kindly-wea1).
+		// (would-you-kindly-wea1), and so does an open blocker.
 		if i.HasLabel("src:agent") && !human && !closed &&
 			i.Status != "blocked" && i.Status != "deferred" && i.Status != "hooked" &&
-			!i.HasLabel("agent-handoff") && !i.NotYetDue(now) {
+			!i.HasLabel("agent-handoff") && !i.NotYetDue(now) && !hasOpenBlocker(i) {
 			s.InboxCount++
 		}
 		if closed && !i.ClosedAt.IsZero() {

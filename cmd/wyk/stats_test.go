@@ -215,3 +215,24 @@ func TestComputeStats_InboxCountSkipsIssuesDeferredToLater(t *testing.T) {
 		t.Fatalf("InboxCount = %d, want 2 (a, and c whose date has passed)", s.InboxCount)
 	}
 }
+
+// The stats inbox count follows the inbox: an issue waiting on an open
+// blocker is not counted, whatever its stored status; one whose blocker
+// is closed is (would-you-kindly-1ifa).
+func TestComputeStats_InboxCountSkipsIssuesWithAnOpenBlocker(t *testing.T) {
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	dep := func(id, on string) []beads.Dependency {
+		return []beads.Dependency{{IssueID: id, DependsOnID: on, Type: "blocks"}}
+	}
+	s := computeStats([]beads.Issue{
+		{ID: "waiting", Status: "open", Labels: []string{"src:agent"}, Dependencies: dep("waiting", "blocker-open")},
+		{ID: "freed", Status: "open", Labels: []string{"src:agent"}, Dependencies: dep("freed", "blocker-closed")},
+		{ID: "child", Status: "open", Labels: []string{"src:agent"},
+			Dependencies: []beads.Dependency{{IssueID: "child", DependsOnID: "blocker-open", Type: "parent-child"}}},
+		{ID: "blocker-open", Status: "open", Labels: []string{"human"}},
+		{ID: "blocker-closed", Status: "closed"},
+	}, now)
+	if s.InboxCount != 2 {
+		t.Fatalf("InboxCount = %d, want 2 (freed, and child whose edge does not block)", s.InboxCount)
+	}
+}
