@@ -355,19 +355,22 @@ func runNext(args []string) int {
 	if exit != 0 {
 		return exit
 	}
-	if nextListWorthPrinting(res) {
-		renderNextText(res, now)
-	}
+	renderNextAfterClaim(res, now)
 	return 0
 }
 
-// nextListWorthPrinting reports whether the text list follows the claim
-// line. After a claim, an empty list is only empty because -limit cut it
-// (the claimed row was in it), so "nothing to work on" would contradict
-// the line above; it is still printed when a repo failed, since that
-// notice is the only sign the ranking was partial.
-func nextListWorthPrinting(res nextResult) bool {
-	return res.Claimed == nil || len(res.Issues) > 0 || res.Degraded
+// renderNextAfterClaim prints the text list under the claim line (or on
+// its own, without -claim). After a claim, an empty list is only empty
+// because -limit cut it (the claimed row was in it), so the "nothing to
+// work on" sentence would contradict the line above: only the
+// repo-failure notice is printed, since it is the one sign the ranking
+// was partial.
+func renderNextAfterClaim(res nextResult, now time.Time) {
+	if res.Claimed != nil && len(res.Issues) == 0 {
+		printNextFailures(res)
+		return
+	}
+	renderNextText(res, now)
 }
 
 // recordNextClaim files the result of claiming the top pick into the
@@ -523,6 +526,11 @@ func renderNextText(res nextResult, now time.Time) {
 			}
 		}
 	}
+	printNextFailures(res)
+}
+
+// printNextFailures says which repos failed, when any did.
+func printNextFailures(res nextResult) {
 	if res.Degraded {
 		fmt.Printf("\n%d repo(s) failed (list may be incomplete): %s\n", len(res.Errors), joinRepoErrors(res.Errors))
 	}

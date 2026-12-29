@@ -290,24 +290,36 @@ func TestRankNext_EpicWithOpenChildrenIsNotOffered(t *testing.T) {
 	}
 }
 
-// `wyk next -limit 0 -claim` prints the claim line only: the list is
-// empty because -limit cut it, not because there is nothing to work on.
-func TestNextListWorthPrinting(t *testing.T) {
+// After a claim, a list that -limit cut to nothing prints no "nothing to
+// work on" sentence under the claim line, with or without a failed repo;
+// the repo-failure notice is still printed. Without a claim, and with
+// rows left, the output is as before.
+func TestRenderNextAfterClaim(t *testing.T) {
 	claimed := &claimOutcome{ID: "x-1"}
-	row := []nextRow{{Issue: beads.Issue{ID: "x-1"}}}
+	row := []nextRow{{Issue: beads.Issue{ID: "x-1", Title: "probe"}}}
+	failed := []repoError{{Repo: "r2", Error: "boom"}}
 	cases := []struct {
-		name string
-		res  nextResult
-		want bool
+		name     string
+		res      nextResult
+		wantNone bool // no "nothing to work on" sentence
+		want     string
 	}{
-		{"claimed, list cut to nothing", nextResult{Claimed: claimed}, false},
-		{"claimed, rows left", nextResult{Claimed: claimed, Issues: row}, true},
-		{"claimed, a repo failed", nextResult{Claimed: claimed, Degraded: true}, true},
-		{"no claim, empty list", nextResult{}, true},
+		{"claimed, list cut to nothing", nextResult{Claimed: claimed}, true, ""},
+		{"claimed, cut to nothing, a repo failed", nextResult{Claimed: claimed, Degraded: true, Errors: failed}, true, "1 repo(s) failed"},
+		{"claimed, rows left", nextResult{Claimed: claimed, Issues: row}, true, "1 candidate(s)"},
+		{"no claim, empty list", nextResult{}, false, "nothing to work on"},
+		{"no claim, empty, a repo failed", nextResult{Degraded: true, Errors: failed}, false, "1 repo(s) failed"},
 	}
 	for _, tc := range cases {
-		if got := nextListWorthPrinting(tc.res); got != tc.want {
-			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		out, _ := captureOutErr(t, func() { renderNextAfterClaim(tc.res, claimNow) })
+		if tc.wantNone && strings.Contains(out, "nothing to work on") {
+			t.Errorf("%s: output %q says nothing to work on right after a claim", tc.name, out)
+		}
+		if !strings.Contains(out, tc.want) {
+			t.Errorf("%s: output %q, want it to contain %q", tc.name, out, tc.want)
+		}
+		if tc.name == "claimed, list cut to nothing" && out != "" {
+			t.Errorf("%s: output %q, want nothing", tc.name, out)
 		}
 	}
 }
