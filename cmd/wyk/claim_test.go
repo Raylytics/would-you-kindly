@@ -829,3 +829,19 @@ func TestRenewOne_TimedOutStampThatDidNotLandFails(t *testing.T) {
 		t.Fatalf("err = %v; a renewal bd never committed must still fail, as did-not-land", err)
 	}
 }
+
+// Flags are accepted after the id, as in every other subcommand with a
+// positional: `wyk claim <id> -release` used to print bare usage
+// (would-you-kindly-dw1s). The mutual-exclusion message can only appear
+// when both trailing flags were parsed.
+func TestRunClaim_FlagsAfterTheID(t *testing.T) {
+	var code int
+	_, stderr := captureOutErr(t, func() { code = runClaim([]string{"some-id", "-renew", "-release"}) })
+	if code != 64 || !strings.Contains(stderr, "mutually exclusive") {
+		t.Errorf("exit %d, stderr %q; want 64 and the mutually-exclusive message", code, stderr)
+	}
+	_, stderr = captureOutErr(t, func() { code = runClaim([]string{"a", "b"}) })
+	if code != 64 || !strings.Contains(stderr, `unexpected argument "b" after <issue-id>`) {
+		t.Errorf("exit %d, stderr %q; want 64 naming the second id", code, stderr)
+	}
+}

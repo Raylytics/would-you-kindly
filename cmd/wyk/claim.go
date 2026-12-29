@@ -831,14 +831,22 @@ func runClaim(args []string) int {
 	asJSON := fs.Bool("json", false, "emit the outcome as JSON ({id, action, owner, until, branch, previous_owner}; a refusal adds held_by / held_until, or fenced_by)")
 	compact := fs.Bool("compact", cfg.CompactJSON, "with -json, emit non-indented JSON")
 	fs.SetOutput(os.Stderr)
-	if err := fs.Parse(args); err != nil {
+	// Flags may follow the id (`wyk claim <id> -release`), as in every
+	// other subcommand that takes a positional (would-you-kindly-dw1s).
+	pos, err := parseInterleaved(fs, args)
+	if err != nil {
 		return flagParseExit(err)
 	}
 	if *renew && *release {
 		fmt.Fprintln(os.Stderr, "wyk claim: -renew and -release are mutually exclusive")
 		return 64
 	}
-	if fs.NArg() > 1 || (fs.NArg() == 0 && !*renew) {
+	if len(pos) > 1 {
+		fmt.Fprintln(os.Stderr, unexpectedArg("claim", pos[1], "<issue-id>"))
+		fmt.Fprintln(os.Stderr, "usage: "+usageLine("claim"))
+		return 64
+	}
+	if len(pos) == 0 && !*renew {
 		fmt.Fprintln(os.Stderr, "usage: "+usageLine("claim"))
 		return 64
 	}
@@ -863,7 +871,7 @@ func runClaim(args []string) int {
 	now := time.Now()
 
 	// `wyk claim -renew` with no id: keep everything I hold alive.
-	if fs.NArg() == 0 {
+	if len(pos) == 0 {
 		subs, code := inboxSubs(*dir, "", false)
 		if code != 0 {
 			return code
@@ -895,7 +903,7 @@ func runClaim(args []string) int {
 		return 0
 	}
 
-	id := fs.Arg(0)
+	id := pos[0]
 	c, repoName, _, err := locateIssue(ctx, id, *dir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "wyk claim:", err)
