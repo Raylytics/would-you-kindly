@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -194,5 +196,66 @@ func TestClaimScope(t *testing.T) {
 	// A single source (-C, -repo, cwd scope) has nothing to narrow.
 	if _, ok := claimScope([]inboxSub{a}, a.client.Dir); ok {
 		t.Error("one sub: nothing to narrow")
+	}
+}
+
+// recordNextClaim decides the envelope and the exit code for every way
+// claiming the top pick can end, so `wyk next -claim -json` always has a
+// document on stdout (would-you-kindly-bh45).
+func TestRecordNextClaim(t *testing.T) {
+	out := claimOutcome{ID: "x-1", Owner: "claude-a"}
+	held := &errHeldByOther{id: "x-1", l: lease.Lease{Owner: "codex-1", State: lease.Live, Until: claimNow.Add(time.Hour)}, now: claimNow}
+
+	var res nextResult
+	var w bytes.Buffer
+	if code := recordNextClaim(&res, out, nil, &w); code != 0 || res.Claimed == nil || res.Refused != nil || res.ClaimError != "" {
+		t.Errorf("claimed: code=%d res=%+v", code, res)
+	}
+
+	res, w = nextResult{}, bytes.Buffer{}
+	if code := recordNextClaim(&res, out, held, &w); code != exitHeldByOther || res.Claimed != nil || res.Refused == nil || res.Refused.HeldBy != "codex-1" {
+		t.Errorf("held by another: code=%d res=%+v", code, res)
+	}
+	if msg := w.String(); strings.Contains(msg, "-force") || !strings.Contains(msg, "codex-1") || !strings.Contains(msg, "wyk next -claim") {
+		t.Errorf("refusal message %q: want the holder and the retry, and no -force (wyk next has none)", msg)
+	}
+
+	res, w = nextResult{}, bytes.Buffer{}
+	if code := recordNextClaim(&res, out, &errFenced{id: "x-1", label: "human"}, &w); code != exitHeldByOther || res.Refused == nil || res.Refused.FencedBy != "human" {
+		t.Errorf("fenced: code=%d res=%+v", code, res)
+	}
+
+	// The takeover landed and only its note failed: the outcome is real,
+	// so it is reported next to the error.
+	res, w = nextResult{}, bytes.Buffer{}
+	took := out
+	took.Action = actionTookOver
+	if code := recordNextClaim(&res, took, errors.New("took over x-1 but could not record the note: boom"), &w); code != 1 || res.Claimed == nil || res.ClaimError == "" {
+		t.Errorf("takeover with a failed note: code=%d res=%+v", code, res)
+	}
+
+	res, w = nextResult{}, bytes.Buffer{}
+	if code := recordNextClaim(&res, out, errors.New("bd exploded"), &w); code != 1 || res.Claimed != nil || res.ClaimError != "bd exploded" {
+		t.Errorf("plain failure: code=%d res=%+v", code, res)
+	}
+}
+
+// A lease taken from a linked worktree records the worktree's branch, as
+// `wyk claim <id>` run there does; from anywhere else it records the
+// workspace's own (would-you-kindly-bh45).
+func TestLeaseBranchDir(t *testing.T) {
+	main, wt := mkRepoWithWorktree(t, false)
+	if got := leaseBranchDir(main, wt); got != wt {
+		t.Errorf("cwd in a worktree of the workspace: got %q, want the worktree %q", got, wt)
+	}
+	if got := leaseBranchDir(main, main); got != main {
+		t.Errorf("cwd is the workspace: got %q", got)
+	}
+	other := t.TempDir()
+	if got := leaseBranchDir(main, other); got != main {
+		t.Errorf("cwd outside the workspace: got %q, want the workspace %q", got, main)
+	}
+	if got := leaseBranchDir("", wt); got != "" {
+		t.Errorf("no workspace dir (the cwd workspace): got %q, want it left empty", got)
 	}
 }

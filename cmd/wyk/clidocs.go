@@ -154,7 +154,7 @@ var cliSubcommandDocs = []cliSubcommandDoc{
 	},
 	{
 		Name:    "next",
-		Summary: "What should I work on? One ranked list for an agent: agent inbox items first (work a human bounced back), then `bd ready`, minus anything another identity holds a LIVE lease on, minus `agent-handoff` and `human` rows. -claim atomically claims the top pick (wyk-contract/v4).",
+		Summary: "What should I work on? One ranked list for an agent: agent inbox items first (work a human bounced back), then `bd ready`, minus anything another identity holds a LIVE lease on, minus `agent-handoff` and `human` rows. -claim atomically claims the top pick (wyk-contract/v4): exit 4 when there is nothing to claim, exit 3 when someone else took the top pick between the read and the claim (run it again for the next one).",
 		Usage:   "wyk next [-C <dir>] [-all] [-repo name] [-identity name] [-limit N] [-claim] [-json] [-compact] [-slim]",
 		Examples: []string{
 			"wyk next                 # ranked, with each row's lease state",
@@ -167,8 +167,8 @@ var cliSubcommandDocs = []cliSubcommandDoc{
 			{Name: "-repo", Default: "", Description: "restrict to the registered repo with this name (mutually exclusive with -C/-all)"},
 			{Name: "-identity", Default: "", Description: "the agent asking; falls back to $WYK_AGENT_IDENTITY, then the Claude session (claude-<id>), then bd's actor ($BEADS_ACTOR / git user.name / $USER). Leases held by this identity count as mine"},
 			{Name: "-limit", Default: "-1", Description: "cap the list at N rows (-1 disables)"},
-			{Name: "-claim", Default: "false", Description: "atomically claim the top pick (same lease as `wyk claim`); from inside a registered workspace it lists and claims in that workspace only, unless -C, -repo or -all says otherwise; exit 4 when there is nothing to claim"},
-			{Name: "-json", Default: "false", Description: "emit a JSON {issues, degraded, errors, identity, claimed} envelope; each issue carries its lease {owner, until, state}"},
+			{Name: "-claim", Default: "false", Description: "atomically claim the top pick (same lease as `wyk claim`); from inside a registered workspace it lists and claims in that workspace only, unless -C, -repo or -all says otherwise; exit 4 when there is nothing to claim, exit 3 when the top pick was taken first (run it again)"},
+			{Name: "-json", Default: "false", Description: "emit a JSON {issues, degraded, errors, identity, claimed} envelope on every exit; each issue carries its lease {owner, until, state}; a refused -claim adds refused, a failed one claim_error"},
 			{Name: "-compact", Default: "false", Description: "with -json, emit non-indented JSON"},
 			{Name: "-slim", Default: "false", Description: "with -json, drop the heavy description/notes bodies"},
 		},
