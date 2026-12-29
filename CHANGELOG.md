@@ -5,6 +5,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries are generated from Conventional Commits by [git-cliff](https://git-cliff.org).
 
+## [0.10.3] - 2026-12-29
+
+### Fixed
+
+- **cli:** Keep bd argument values out of the error log (#88) ([9435d39](https://github.com/raylytics/would-you-kindly/commit/9435d39c78ee238238bf8bc47f55ee0285def877))
+- **hooks:** Take only a full bd id as a close trailer (#91) ([abefb2d](https://github.com/raylytics/would-you-kindly/commit/abefb2d630ba925cf2f457e609cada5b2d6d14c4))
+- **tui:** Close or defer the open issue, not the marked rows (#92) ([1c40130](https://github.com/raylytics/would-you-kindly/commit/1c40130d42a9b64b70541a04ca8ab4dcb4c0aba9))
+- **cli:** Pass piped text through wyk create to bd (#89) ([6b9426a](https://github.com/raylytics/would-you-kindly/commit/6b9426a80c652a040ecdce139af32fee49badd7c))
+- **hooks:** Let bd create --help through the create guard (#90) ([b46376f](https://github.com/raylytics/would-you-kindly/commit/b46376f7edf63d7eef5e097193b618320ccd9d80))
+- **ci:** Keep a golangci-lint cache per checkout (#93) ([6c37b4e](https://github.com/raylytics/would-you-kindly/commit/6c37b4e3419715cbff13813eb27a9ac2d2486516))
+- **cli:** Address review findings on #88, #89 and #90 (#95) ([b9b59b6](https://github.com/raylytics/would-you-kindly/commit/b9b59b6aecefa8f4702574ed50b439ae858a4f5d))
+- **cli:** Make lease takeover and renewal go through bd's claim (#94) ([d5219fc](https://github.com/raylytics/would-you-kindly/commit/d5219fc566c0a9184d9eb4020cfb2f2636c846e0))
+- **hooks:** Accept a handoff hook that leaves a child running (#96) ([ac483a0](https://github.com/raylytics/would-you-kindly/commit/ac483a0d6db82411f25d5a20588b310b259d8660))
+- **cli:** Address review findings on #94 and #96 (#97) ([14d288e](https://github.com/raylytics/would-you-kindly/commit/14d288ef05a1a6a38bc858cc9bb87a3defdf6b10))
+- **doctor:** Warn when a Dolt remote is publicly readable (#98) ([63d23cf](https://github.com/raylytics/would-you-kindly/commit/63d23cfed36428d0a197c005bad913ab4236c4eb))
+- **ci:** Scan the whole git history for secrets (#99) ([98f186d](https://github.com/raylytics/would-you-kindly/commit/98f186da0d4cc4e2c396073b0f7dc3fb7ae9f526))
+- **cli:** Keep wyk next -claim in the workspace you are in (#100) ([b9ebd44](https://github.com/raylytics/would-you-kindly/commit/b9ebd44db5ada3942017393020e2bcc869b4d854))
+- **ci:** Refuse to run the secret scan on a shallow clone (#101) ([a8fcbed](https://github.com/raylytics/would-you-kindly/commit/a8fcbed1c149027134ae4f04f452bb38a31902d4))
+- **doctor:** Resolve a linked worktree to its main checkout (#104) ([b04f21f](https://github.com/raylytics/would-you-kindly/commit/b04f21ff5e6397f6e6bd20874b3fbe193fd601d7))
+- **tui:** Paint status and fetch failures in the detail view (#105) ([684d4ec](https://github.com/raylytics/would-you-kindly/commit/684d4ecdf00446ecd85f32b00d043f89875d9a2c))
+- **skills:** Stop teaching commands that do not work (#106) ([19dac86](https://github.com/raylytics/would-you-kindly/commit/19dac86ed2d6d7ee2c3278999594a718a0e07633))
+- **hooks:** Rate-limit the Stop hook's registry-wide work (#107) ([fbbd618](https://github.com/raylytics/would-you-kindly/commit/fbbd618c35e015f140b275efe039a3cb797943c3))
+- **cli:** Show a runnable command in the conventions examples (#110) ([645e718](https://github.com/raylytics/would-you-kindly/commit/645e718530b748e3ada2aaac8290fb17ef801501))
+- **hooks:** Retry a failed lease sweep after 5 minutes (#111) ([cab17a6](https://github.com/raylytics/would-you-kindly/commit/cab17a6d3e261c167c9bf2e1a98ab5d6e1486125))
+- **cli:** Owner-only state files, redacted bug report, clean hook text (#113) ([a43bcfd](https://github.com/raylytics/would-you-kindly/commit/a43bcfd57940c3ed75d5e6d971f0fb40b3274560))
+- **init:** Register the main checkout from a linked worktree (#117) ([90a0210](https://github.com/raylytics/would-you-kindly/commit/90a02106d19ed5d7e49259c9b574e6ea7bc169dc))
+
 ## [0.10.2] - 2026-12-17
 
 ### Fixed
@@ -1989,7 +2016,8 @@ through multiple roborev rounds.
   real bd issues.
 - Any background daemon.
 
-[Unreleased]: https://github.com/raylytics/would-you-kindly/compare/v0.10.2...HEAD
+[Unreleased]: https://github.com/raylytics/would-you-kindly/compare/v0.10.3...HEAD
+[0.10.3]: https://github.com/raylytics/would-you-kindly/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/raylytics/would-you-kindly/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/raylytics/would-you-kindly/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/raylytics/would-you-kindly/compare/v0.9.1...v0.10.0
