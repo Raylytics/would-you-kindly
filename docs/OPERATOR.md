@@ -279,8 +279,10 @@ commit, so they can tag a commit whose copy has no such step, and any
 collaborator's own registered key counts as a valid signature. What
 stops that is repository settings: a tag ruleset for `v*`, and the
 `release` environment holding the tap token behind a required reviewer.
-Until both exist (would-you-kindly-incg.1), treat write access to this
-repo as the ability to publish a release.
+Both are in place: the `release tags` ruleset lets only a repository
+admin create, move or delete a `v*` tag, and every release run waits in
+the Actions tab for the reviewer's approval before it can read the
+token.
 
 The macOS legs of `ci` run only on pushes to `main`, and GitHub's macOS
 runner queue sometimes cancels one after about 15 minutes before it runs

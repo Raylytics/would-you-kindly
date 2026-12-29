@@ -37,10 +37,9 @@ jobs:
     # goreleaser or tap push fails here instead of burning GitHub's 6h
     # default. This completes the "every job" timeout coverage.
     timeout-minutes: 30
-    # The environment is where a required reviewer and the tap token live
-    # once the owner creates it (would-you-kindly-incg.1). Until then
-    # GitHub creates it unprotected on first use and the repo-level secret
-    # still applies, so naming it here changes nothing by itself.
+    # The environment has a required reviewer, accepts only v* tags, and
+    # holds the tap token; there is no repo-level copy of that secret. The
+    # job waits here until the reviewer approves the run.
     environment: release
     steps:
       # SHA-pinned for supply-chain safety (version in the trailing comment);
