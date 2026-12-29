@@ -8,7 +8,8 @@ name: release
 # straight from the matching CHANGELOG.md section, so the changelog stays
 # the single source of truth.
 #
-# Requires the HOMEBREW_TAP_GITHUB_TOKEN secret (a fine-grained PAT with
+# Requires the HOMEBREW_TAP_GITHUB_TOKEN secret in the `release`
+# environment (a fine-grained PAT with
 # contents:write on raylytics/homebrew-wyk) and that tap repo to exist.
 # The first step proves the token can read AND push to the tap before
 # anything is published: goreleaser pushes the cask last, so a bad token
@@ -36,10 +37,9 @@ jobs:
     # goreleaser or tap push fails here instead of burning GitHub's 6h
     # default. This completes the "every job" timeout coverage.
     timeout-minutes: 30
-    # The environment is where a required reviewer and the tap token live
-    # once the owner creates it (would-you-kindly-incg.1). Until then
-    # GitHub creates it unprotected on first use and the repo-level secret
-    # still applies, so naming it here changes nothing by itself.
+    # The environment has a required reviewer, accepts only v* tags, and
+    # holds the tap token; there is no repo-level copy of that secret. The
+    # job waits here until the reviewer approves the run.
     environment: release
     steps:
       # SHA-pinned for supply-chain safety (version in the trailing comment);
@@ -117,7 +117,7 @@ jobs:
           TAP_REPO: raylytics/homebrew-wyk
         run: |
           if [ -z "$TAP_TOKEN" ]; then
-            echo "::error::HOMEBREW_TAP_GITHUB_TOKEN is empty — set the repo secret before tagging (docs/OPERATOR.md, Releasing)"
+            echo "::error::HOMEBREW_TAP_GITHUB_TOKEN is empty — set the secret in the release environment before tagging (docs/OPERATOR.md, Releasing)"
             exit 1
           fi
           code="$(curl -sS -o /dev/null -w '%{http_code}' \

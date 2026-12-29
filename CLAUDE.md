@@ -213,7 +213,7 @@ An audit on 2026-11-12 found 19 API Credential items in five shapes: secrets in 
 
 | Env var | Used by / purpose | Where it lives today | 1Password item |
 |---|---|---|---|
-| `HOMEBREW_TAP_GITHUB_TOKEN` | `.github/workflows/release.yml`: goreleaser pushes the updated cask to the Homebrew tap on a tag; the first step of that workflow proves the token can read and push | GitHub Actions secret on this repo (CI only; no local copy), seeded from the item | `op://Personal/wyk-homebrew-tap-raylytics/credential`: a fine-grained PAT owned by the Raylytics organization, with repository access to `homebrew-wyk` only and Contents read and write. Expires 2027-11-13 |
+| `HOMEBREW_TAP_GITHUB_TOKEN` | `.github/workflows/release.yml`: goreleaser pushes the updated cask to the Homebrew tap on a tag; the first step of that workflow proves the token can read and push | GitHub Actions secret in this repo's `release` environment (CI only; no local copy, and no repo-level copy), seeded from the item with `gh secret set HOMEBREW_TAP_GITHUB_TOKEN --env release` | `op://Personal/wyk-homebrew-tap-raylytics/credential`: a fine-grained PAT owned by the Raylytics organization, with repository access to `homebrew-wyk` only and Contents read and write. Expires 2027-11-13 |
 
 Not secrets: `GITHUB_TOKEN` in that workflow is the ephemeral `github.token`; the `WYK_*`, `XDG_*`, `BEADS_ACTOR`, and `EDITOR` env vars are plain config.
 

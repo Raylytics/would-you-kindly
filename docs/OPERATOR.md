@@ -279,8 +279,10 @@ commit, so they can tag a commit whose copy has no such step, and any
 collaborator's own registered key counts as a valid signature. What
 stops that is repository settings: a tag ruleset for `v*`, and the
 `release` environment holding the tap token behind a required reviewer.
-Until both exist (would-you-kindly-incg.1), treat write access to this
-repo as the ability to publish a release.
+Both are in place: the `release tags` ruleset lets only a repository
+admin create, move or delete a `v*` tag, and every release run waits in
+the Actions tab for the reviewer's approval before it can read the
+token.
 
 The macOS legs of `ci` run only on pushes to `main`, and GitHub's macOS
 runner queue sometimes cancels one after about 15 minutes before it runs
@@ -302,7 +304,8 @@ owned by a personal account, or one that lists a different repo, reads
 the tap but cannot push, which is what stopped the first v0.9.0 run.
 Store it in 1Password as `wyk-homebrew-tap-raylytics`, test its push
 with the probe in CLAUDE.md, Secrets, then
-`op read "op://Personal/wyk-homebrew-tap-raylytics/credential" --account my.1password.com | gh secret set HOMEBREW_TAP_GITHUB_TOKEN --repo Raylytics/would-you-kindly`;
+`op read "op://Personal/wyk-homebrew-tap-raylytics/credential" --account my.1password.com | gh secret set HOMEBREW_TAP_GITHUB_TOKEN --env release --repo Raylytics/would-you-kindly`
+(the secret lives in the `release` environment, not on the repo);
 the item layout is in CLAUDE.md, Secrets),
 and either re-run the failed release job (`gh run rerun <run-id> --failed`)
 or bump the cask by hand:
