@@ -829,3 +829,92 @@ func TestRenewOne_TimedOutStampThatDidNotLandFails(t *testing.T) {
 		t.Fatalf("err = %v; a renewal bd never committed must still fail, as did-not-land", err)
 	}
 }
+
+// Flags are accepted after the id, as in every other subcommand with a
+// positional: `wyk claim <id> -release` used to print bare usage
+// (would-you-kindly-dw1s). The mutual-exclusion message can only appear
+// when both trailing flags were parsed.
+func TestRunClaim_FlagsAfterTheID(t *testing.T) {
+	var code int
+	_, stderr := captureOutErr(t, func() { code = runClaim([]string{"some-id", "-renew", "-release"}) })
+	if code != 64 || !strings.Contains(stderr, "mutually exclusive") {
+		t.Errorf("exit %d, stderr %q; want 64 and the mutually-exclusive message", code, stderr)
+	}
+	_, stderr = captureOutErr(t, func() { code = runClaim([]string{"a", "b"}) })
+	if code != 64 || !strings.Contains(stderr, `unexpected argument "b" after <issue-id>`) {
+		t.Errorf("exit %d, stderr %q; want 64 naming the second id", code, stderr)
+	}
+}
+
+// A refused release must not report "released": the action is set only
+// once the release is on the issue (would-you-kindly-ugr5).
+func TestReleaseIssue_RefusalDoesNotSayReleased(t *testing.T) {
+	theirs := beads.Issue{ID: "x-1", Status: "in_progress", Assignee: "codex-1", Metadata: beads.Metadata{
+		lease.KeyOwner: "codex-1", lease.KeyUntil: stampAt(claimNow.Add(time.Hour))}}
+	f := &fakeClaimClient{issue: theirs}
+	out, err := releaseIssue(context.Background(), f, "x-1", baseOpts())
+	if !isNotYours(err) {
+		t.Fatalf("err=%v, want a held-by-other refusal", err)
+	}
+	if out.Action != "" {
+		t.Errorf("refused release reports action %q, want none", out.Action)
+	}
+	if doc := refusalJSON(out, err); doc == nil || doc.Action != "" || doc.HeldBy != "codex-1" {
+		t.Errorf("refusal document = %+v", doc)
+	}
+}
+
+// Releasing a lease that is not mine leaves a note naming the holder:
+// forced on a live lease, and unforced on an expired one. Releasing my
+// own leaves none.
+func TestReleaseIssue_NotesWhenTheLeaseWasNotMine(t *testing.T) {
+	lease1 := func(owner string, until time.Time) beads.Issue {
+		return beads.Issue{ID: "x-1", Status: "in_progress", Assignee: owner, Metadata: beads.Metadata{
+			lease.KeyOwner: owner, lease.KeyUntil: stampAt(until)}}
+	}
+	forced := baseOpts()
+	forced.force = true
+	cases := []struct {
+		name     string
+		issue    beads.Issue
+		opts     claimOpts
+		wantNote string
+	}{
+		{"forced live", lease1("codex-1", claimNow.Add(time.Hour)), forced, "forcibly released from codex-1 by claude-a"},
+		{"expired", lease1("codex-1", claimNow.Add(-time.Hour)), baseOpts(), "lease from codex-1 expired"},
+		{"mine", lease1("claude-a", claimNow.Add(time.Hour)), baseOpts(), ""},
+	}
+	for _, tc := range cases {
+		f := &fakeClaimClient{issue: tc.issue}
+		out, err := releaseIssue(context.Background(), f, "x-1", tc.opts)
+		if err != nil || out.Action != actionReleased {
+			t.Fatalf("%s: out=%+v err=%v", tc.name, out, err)
+		}
+		if tc.wantNote == "" && f.noteText != "" {
+			t.Errorf("%s: unexpected note %q", tc.name, f.noteText)
+		}
+		if tc.wantNote != "" && !strings.Contains(f.noteText, tc.wantNote) {
+			t.Errorf("%s: note %q, want it to contain %q", tc.name, f.noteText, tc.wantNote)
+		}
+	}
+}
+
+// -ttl sets the length of the lease being written. It must not also
+// shorten the TTL someone else's bare bd claim is judged against:
+// `wyk claim -ttl 10m` used to take an issue bare-claimed 15 minutes ago
+// without -force (would-you-kindly-ugr5).
+func TestClaimIssue_ShortTTLDoesNotExpireAnotherHoldersImplicitLease(t *testing.T) {
+	bare := beads.Issue{ID: "x-1", Status: "in_progress", Assignee: "jimbottle", UpdatedAt: claimNow.Add(-15 * time.Minute)}
+	o := baseOpts()
+	o.ttl, o.judge = 10*time.Minute, 2*time.Hour
+	f := &fakeClaimClient{issue: bare}
+	if _, err := claimIssue(context.Background(), f, "x-1", o); !isNotYours(err) {
+		t.Fatalf("err=%v, want the live implicit lease to be refused", err)
+	}
+	// The short TTL still sets my own lease's length.
+	f = &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "open"}}
+	out, err := claimIssue(context.Background(), f, "x-1", o)
+	if err != nil || !out.Until.Equal(claimNow.Add(10*time.Minute)) {
+		t.Fatalf("out=%+v err=%v, want a 10m lease", out, err)
+	}
+}

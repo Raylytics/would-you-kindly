@@ -615,3 +615,30 @@ func TestLooksLikeFlag(t *testing.T) {
 		}
 	}
 }
+
+// Every dispatched subcommand has a line in `wyk -h`. `claim` and `next`
+// were added to the dispatch table without one, so the two commands the
+// agent skill is built on were invisible from help (would-you-kindly-dw1s).
+func TestPrintTopLevelUsage_ListsEveryDispatchedSubcommand(t *testing.T) {
+	var buf bytes.Buffer
+	old := flag.CommandLine.Output()
+	flag.CommandLine.SetOutput(&buf)
+	defer flag.CommandLine.SetOutput(old)
+
+	printTopLevelUsage()
+
+	listed := map[string]bool{}
+	for _, line := range strings.Split(buf.String(), "\n") {
+		if !strings.HasPrefix(line, "  ") || strings.HasPrefix(line, "   ") {
+			continue
+		}
+		if f := strings.Fields(line); len(f) > 1 {
+			listed[f[0]] = true
+		}
+	}
+	for name := range subcommandHandlers {
+		if !listed[name] {
+			t.Errorf("subcommand %q is dispatched but has no line under Subcommands in `wyk -h`", name)
+		}
+	}
+}

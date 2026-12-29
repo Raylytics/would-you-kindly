@@ -143,7 +143,7 @@ wyk claim -force would-you-kindly-1k2j     # take over a LIVE lease (leaves a no
 
 ## `wyk next`
 
-What should I work on? One ranked list for an agent: agent inbox items first (work a human bounced back), then `bd ready`, minus anything another identity holds a LIVE lease on, minus `agent-handoff` and `human` rows. -claim atomically claims the top pick (wyk-contract/v4).
+What should I work on? One ranked list for an agent: agent inbox items first (work a human bounced back), then `bd ready`, minus anything another identity holds a LIVE lease on, minus `agent-handoff` and `human` rows. -claim atomically claims the top pick (wyk-contract/v4): exit 4 when there is nothing to claim, exit 3 when someone else took the top pick between the read and the claim (run it again for the next one).
 
 ```
 wyk next [-C <dir>] [-all] [-repo name] [-identity name] [-limit N] [-claim] [-json] [-compact] [-slim]
@@ -164,8 +164,8 @@ wyk next -all -claim     # claim the top pick across every registered repo
 | `-repo` | `_(empty)_` | restrict to the registered repo with this name (mutually exclusive with -C/-all) |
 | `-identity` | `_(empty)_` | the agent asking; falls back to $WYK_AGENT_IDENTITY, then the Claude session (claude-<id>), then bd's actor ($BEADS_ACTOR / git user.name / $USER). Leases held by this identity count as mine |
 | `-limit` | `-1` | cap the list at N rows (-1 disables) |
-| `-claim` | `false` | atomically claim the top pick (same lease as `wyk claim`); from inside a registered workspace it lists and claims in that workspace only, unless -C, -repo or -all says otherwise; exit 4 when there is nothing to claim |
-| `-json` | `false` | emit a JSON {issues, degraded, errors, identity, claimed} envelope; each issue carries its lease {owner, until, state} |
+| `-claim` | `false` | atomically claim the top pick (same lease as `wyk claim`); from inside a registered workspace it lists and claims in that workspace only, unless -C, -repo or -all says otherwise; exit 4 when there is nothing to claim, exit 3 when the top pick was taken first (run it again) |
+| `-json` | `false` | emit a JSON {issues, degraded, errors, identity, claimed} envelope on every exit; each issue carries its lease {owner, until, state}; a refused -claim adds refused, a failed one claim_error |
 | `-compact` | `false` | with -json, emit non-indented JSON |
 | `-slim` | `false` | with -json, drop the heavy description/notes bodies |
 

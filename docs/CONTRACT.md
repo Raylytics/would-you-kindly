@@ -181,7 +181,8 @@ it, the lease is **expired** and the issue is claimable by takeover. The
 gate is bd's status — only `in_progress` (and `hooked`) issues can carry
 a lease, so a stale stamp on a reopened issue holds nothing. A claim
 made with raw `bd update --claim` (no stamp) gets an **implicit** lease:
-owner = assignee, expiry = `updated_at` + TTL. `hooked` issues are held
+owner = assignee, expiry = `updated_at` + the configured TTL (`wyk claim
+-ttl` sets the length of the new lease only). `hooked` issues are held
 by a non-wyk agent with no knowable expiry and stay held.
 
 **Renewal is the heartbeat.** `wyk claim -renew [<id>]` extends a lease
@@ -194,10 +195,10 @@ later.
 
 ```bash
 wyk next                   # inbox → ready → lapsed claims, minus other identities' live leases
-wyk next -claim -json      # claim the top pick in the workspace you are in (exit 4: nothing to claim; -all for every repo)
+wyk next -claim -json      # claim the top pick in the workspace you are in (exit 4: nothing to claim; exit 3: taken first, run it again; -all for every repo)
 wyk claim <id>             # take a lease; exit 3 names the holder if it's live and not yours
 wyk claim -renew           # keep everything I hold alive
-wyk claim -release <id>    # unassign, reopen, drop the stamp
+wyk claim -release <id>    # unassign, reopen, drop the stamp (a note names the holder when the lease was not yours)
 wyk claim -force <id>      # take over a LIVE lease (leaves a note naming the previous holder)
 ```
 

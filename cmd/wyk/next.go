@@ -5,7 +5,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"time"
 
@@ -66,6 +68,13 @@ type nextResult struct {
 	Identity string    `json:"identity"`
 	// Claimed is set with -claim: the outcome of claiming the top row.
 	Claimed *claimOutcome `json:"claimed,omitempty"`
+	// Refused is set with -claim when the top row turned out to be someone
+	// else's (exit 3): the same document `wyk claim -json` writes.
+	Refused *claimRefusal `json:"refused,omitempty"`
+	// ClaimError is set with -claim when the claim failed for any other
+	// reason (exit 1). Claimed may be set alongside it: a takeover that
+	// landed but whose trail note did not.
+	ClaimError string `json:"claim_error,omitempty"`
 	// Degraded / Errors mirror the inbox envelope: an empty list with
 	// degraded=true must not be read as "nothing to do".
 	Degraded bool        `json:"degraded"`
@@ -203,9 +212,10 @@ func rankNext(fetches []nextFetch, me string, now time.Time, ttl time.Duration) 
 // what to work on in a shared workspace (wyk-contract/v4).
 //
 // Exit codes: 0 list emitted (possibly empty or partial); 1 total fetch
-// failure; 2 bd missing / no workspace; 3 (-claim) the top pick was
-// taken by someone else between the read and the claim; 4 (-claim)
-// nothing to claim; 64 usage.
+// failure, or (-claim) the claim failed; 2 bd missing / no workspace;
+// 3 (-claim) the top pick was taken by someone else between the read
+// and the claim; 4 (-claim) nothing to claim; 64 usage. With -json the
+// envelope is written on every one of these but 2 and 64.
 func runNext(args []string) int {
 	fs := flag.NewFlagSet("next", flag.ContinueOnError)
 	fs.Usage = subcommandUsage(fs, "next")
@@ -215,8 +225,8 @@ func runNext(args []string) int {
 	repoName := fs.String("repo", "", "restrict to the registered repo with this name (mutually exclusive with -C/-all)")
 	identity := fs.String("identity", "", "the agent asking, as identity `name`; falls back to $WYK_AGENT_IDENTITY, then the Claude session (claude-<id>), then bd's actor ($BEADS_ACTOR / git user.name / $USER). Leases held by this identity count as mine")
 	limit := fs.Int("limit", -1, "cap the list at N rows (-1 disables)")
-	claim := fs.Bool("claim", false, "atomically claim the top pick (the same lease wyk claim writes); from inside a registered workspace it lists and claims in that workspace only, unless -C, -repo or -all says otherwise; exit 4 when there is nothing to claim")
-	asJSON := fs.Bool("json", false, "emit a JSON {issues, degraded, errors, identity, claimed} envelope; each issue carries its lease {owner, until, state}")
+	claim := fs.Bool("claim", false, "atomically claim the top pick (the same lease wyk claim writes); from inside a registered workspace it lists and claims in that workspace only, unless -C, -repo or -all says otherwise; exit 4 when there is nothing to claim, exit 3 when the top pick was taken first (run it again)")
+	asJSON := fs.Bool("json", false, "emit a JSON {issues, degraded, errors, identity, claimed} envelope on every exit; each issue carries its lease {owner, until, state}; a refused -claim adds refused, a failed one claim_error")
 	compact := fs.Bool("compact", cfg.CompactJSON, "with -json, emit non-indented JSON")
 	slim := fs.Bool("slim", cfg.SlimJSON, "with -json, drop the heavy description/notes bodies")
 	fs.SetOutput(os.Stderr)
@@ -274,16 +284,12 @@ func runNext(args []string) int {
 	// review). Unset → the collective view, no filtering.
 	route, _ := resolveIdentity(*identity)
 	rows = filterRowsToIdentity(rows, route)
-	if *limit >= 0 && *limit < len(rows) {
-		rows = rows[:*limit]
-	}
 
-	res := nextResult{Issues: rows, Identity: me, Degraded: len(subErrs) > 0, Errors: subErrorsToRepoErrors(subErrs)}
-	if res.Issues == nil {
-		res.Issues = []nextRow{}
-	}
-
+	res := nextResult{Identity: me, Degraded: len(subErrs) > 0, Errors: subErrorsToRepoErrors(subErrs)}
+	exit := 0
 	if *claim {
+		// The pick is made from the full ranking: -limit caps what is
+		// listed, and `-limit 0 -claim` must still claim.
 		if len(rows) == 0 {
 			if *asJSON {
 				emitNextJSON(res, *compact)
@@ -294,24 +300,19 @@ func runNext(args []string) int {
 		}
 		top := rows[0]
 		sub := subByName(subs, top.Repo)
-		opts := claimOpts{me: me, ttl: ttl, branch: currentBranch(sub.client.Dir), now: now}
+		cwd, _ := os.Getwd()
+		opts := claimOpts{me: me, ttl: ttl, branch: currentBranch(leaseBranchDir(sub.client.Dir, cwd)), now: now}
 		out, cerr := claimIssue(ctx, sub.client, top.ID, opts)
 		out.Repo = top.Repo
-		if cerr != nil {
-			fmt.Fprintln(os.Stderr, "wyk next:", cerr)
-			if isNotYours(cerr) {
-				return exitHeldByOther
-			}
-			return 1
-		}
-		res.Claimed = &out
-		if out.BDTimedOut {
-			fmt.Fprintln(os.Stderr, "wyk next: bd timed out on the claim, but a re-read shows it landed")
-		}
-		if !*asJSON {
+		exit = recordNextClaim(&res, out, cerr, os.Stderr)
+		if res.Claimed != nil && !*asJSON {
 			printClaimOutcome(out, false, false)
 		}
 	}
+	if *limit >= 0 && *limit < len(rows) {
+		rows = rows[:*limit]
+	}
+	res.Issues = rows
 
 	if *asJSON {
 		if *slim {
@@ -319,11 +320,72 @@ func runNext(args []string) int {
 				res.Issues[i].Issue = slimIssue(res.Issues[i].Issue)
 			}
 		}
+		// The envelope is written on every exit, so a caller parsing
+		// stdout never gets empty input for a refused or failed claim.
 		emitNextJSON(res, *compact)
-		return 0
+		return exit
+	}
+	if exit != 0 {
+		return exit
 	}
 	renderNextText(res, now)
 	return 0
+}
+
+// recordNextClaim files the result of claiming the top pick into the
+// envelope, says what went wrong on w, and returns the exit code:
+//
+//   - claimed: Claimed, exit 0;
+//   - someone else's by the time the claim was written (a live lease, or
+//     a fence): Refused, exit 3. The message does not offer -force, which
+//     `wyk next` does not have;
+//   - a takeover that landed but whose note failed: Claimed and
+//     ClaimError, exit 1, as `wyk claim` reports it;
+//   - anything else: ClaimError, exit 1.
+func recordNextClaim(res *nextResult, out claimOutcome, err error, w io.Writer) int {
+	if err == nil {
+		res.Claimed = &out
+		if out.BDTimedOut {
+			fmt.Fprintln(w, "wyk next: bd timed out on the claim, but a re-read shows it landed")
+		}
+		return 0
+	}
+	if doc := refusalJSON(out, err); doc != nil {
+		res.Refused = doc
+		why := "is fenced by the " + doc.FencedBy + " label"
+		if doc.FencedBy == "" {
+			why = "is held by " + orUnrecorded(doc.HeldBy)
+		}
+		fmt.Fprintf(w, "wyk next: the top pick %s %s, so it was not claimed; run `wyk next -claim` again for the next one\n", sanitize.Inline(out.ID), why)
+		return exitHeldByOther
+	}
+	fmt.Fprintln(w, "wyk next:", err)
+	res.ClaimError = err.Error()
+	if out.Action == actionTookOver {
+		res.Claimed = &out
+	}
+	return 1
+}
+
+// leaseBranchDir is the directory whose git branch a lease on an issue in
+// the workspace at wsDir records. When cwd is in that workspace, cwd:
+// from a linked worktree the agent's work is on the worktree's branch,
+// not the main checkout's, and `wyk claim <id>` run there records the
+// same (would-you-kindly-bh45). Otherwise the workspace itself.
+func leaseBranchDir(wsDir, cwd string) string {
+	if wsDir == "" || cwd == "" {
+		return wsDir
+	}
+	root, ok := workspaceRoot(cwd)
+	if !ok {
+		return wsDir
+	}
+	a, errA := filepath.EvalSymlinks(root)
+	b, errB := filepath.EvalSymlinks(wsDir)
+	if errA == nil && errB == nil && a == b {
+		return cwd
+	}
+	return wsDir
 }
 
 // claimScope narrows an implicitly scoped `wyk next -claim` to the

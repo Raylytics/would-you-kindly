@@ -1457,6 +1457,8 @@ Subcommands:
   handoff      hand a bd issue to a human (preferred over hand-rolling labels)
   create       file a bd issue, stamping the Claude session that created it
   inbox        list issues a human bounced back to the agent
+  next         what to work on: one ranked list (-claim takes the top pick)
+  claim        take, renew or release an expiring lease on an issue
   init         install the post-commit auto-close hook in this repo
   doctor       diagnose installation / registry / per-repo configuration
   bugreport    one-shot pasteable capture (version, env, doctor, config, logs)

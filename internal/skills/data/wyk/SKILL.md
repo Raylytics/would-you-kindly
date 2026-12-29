@@ -25,7 +25,8 @@ a claim is a lease that tells every other agent "mine, hands off".
    your inbox (work a human bounced back — the default move is to
    **work it now**), then ready work and claims other agents abandoned.
    It never offers an issue another identity holds a live lease on.
-   Exit 4 means nothing to claim. Use `wyk next -json` without `-claim`
+   Exit 4 means nothing to claim. Exit 3 means another agent took the
+   top pick first: run it again for the next one. Use `wyk next -json` without `-claim`
    to look first, then `wyk claim <id>` for the one you pick.
 
    Run from inside a repo, `-claim` lists and claims in **that repo
