@@ -8,7 +8,8 @@ name: release
 # straight from the matching CHANGELOG.md section, so the changelog stays
 # the single source of truth.
 #
-# Requires the HOMEBREW_TAP_GITHUB_TOKEN secret (a fine-grained PAT with
+# Requires the HOMEBREW_TAP_GITHUB_TOKEN secret in the `release`
+# environment (a fine-grained PAT with
 # contents:write on raylytics/homebrew-wyk) and that tap repo to exist.
 # The first step proves the token can read AND push to the tap before
 # anything is published: goreleaser pushes the cask last, so a bad token
@@ -117,7 +118,7 @@ jobs:
           TAP_REPO: raylytics/homebrew-wyk
         run: |
           if [ -z "$TAP_TOKEN" ]; then
-            echo "::error::HOMEBREW_TAP_GITHUB_TOKEN is empty — set the repo secret before tagging (docs/OPERATOR.md, Releasing)"
+            echo "::error::HOMEBREW_TAP_GITHUB_TOKEN is empty — set the secret in the release environment before tagging (docs/OPERATOR.md, Releasing)"
             exit 1
           fi
           code="$(curl -sS -o /dev/null -w '%{http_code}' \
