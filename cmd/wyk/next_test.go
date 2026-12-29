@@ -289,3 +289,25 @@ func TestRankNext_EpicWithOpenChildrenIsNotOffered(t *testing.T) {
 		t.Errorf("ranked %q, want %q", got, want)
 	}
 }
+
+// `wyk next -limit 0 -claim` prints the claim line only: the list is
+// empty because -limit cut it, not because there is nothing to work on.
+func TestNextListWorthPrinting(t *testing.T) {
+	claimed := &claimOutcome{ID: "x-1"}
+	row := []nextRow{{Issue: beads.Issue{ID: "x-1"}}}
+	cases := []struct {
+		name string
+		res  nextResult
+		want bool
+	}{
+		{"claimed, list cut to nothing", nextResult{Claimed: claimed}, false},
+		{"claimed, rows left", nextResult{Claimed: claimed, Issues: row}, true},
+		{"claimed, a repo failed", nextResult{Claimed: claimed, Degraded: true}, true},
+		{"no claim, empty list", nextResult{}, true},
+	}
+	for _, tc := range cases {
+		if got := nextListWorthPrinting(tc.res); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

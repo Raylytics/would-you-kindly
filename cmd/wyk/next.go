@@ -355,8 +355,19 @@ func runNext(args []string) int {
 	if exit != 0 {
 		return exit
 	}
-	renderNextText(res, now)
+	if nextListWorthPrinting(res) {
+		renderNextText(res, now)
+	}
 	return 0
+}
+
+// nextListWorthPrinting reports whether the text list follows the claim
+// line. After a claim, an empty list is only empty because -limit cut it
+// (the claimed row was in it), so "nothing to work on" would contradict
+// the line above; it is still printed when a repo failed, since that
+// notice is the only sign the ranking was partial.
+func nextListWorthPrinting(res nextResult) bool {
+	return res.Claimed == nil || len(res.Issues) > 0 || res.Degraded
 }
 
 // recordNextClaim files the result of claiming the top pick into the
