@@ -381,13 +381,10 @@ func TestRedactReportURL_FailsClosed(t *testing.T) {
 		"https://example.com#access_token=s3cret": "https://example.com/<remote>",
 		"https://example.com/cb?token=s3cret":     "https://example.com/<remote>",
 		"https://pat:s3cret":                      "https://<remote>",
-		"https://exa mple":                        "https://exa mple",
+		"https://exa_mple/acme":                   "https://<remote>", // not a plain host name
 		"gs://acme-bucket/x?token=s3cret":         "gs://<remote>",
 		"https://example.com/acme/app.git).":      "https://example.com/<remote>).",
 	} {
-		if strings.Contains(in, " ") {
-			continue // not one token; the report pattern would not pass it whole
-		}
 		got := redactReportURL(in)
 		if got != want {
 			t.Errorf("redactReportURL(%q) = %q, want %q", in, got, want)
