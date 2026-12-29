@@ -32,7 +32,7 @@ Check what version you're running:
 wyk --version
 # Tagged install (go install ...@vX.Y.Z): wyk vX.Y.Z
 # Homebrew / prebuilt binary (goreleaser): wyk vX.Y.Z (commit <sha>)
-# Pseudoversion (go install ...@latest):  wyk vX.Y.(Z+1)-0.YYYYMMDD-<sha>
+# Pseudoversion (go install ...@main):    wyk vX.Y.(Z+1)-0.YYYYMMDD-<sha>
 # From-checkout build (go build):         wyk (devel) (commit <sha>)
 ```
 
@@ -715,9 +715,9 @@ wyk dashboard [-json] [-days N] [-repo name]                             # per-r
 wyk depgraph [-repo name] [-json]                                        # dependency tree
 wyk skills   <list|install|uninstall|print>                             # agent skills for Claude Code
 wyk config   <get|set|list> [key] [value]                                # ~/.config/wyk/config.json
-wyk bugreport [-json]                                                    # redacted environment dump for a bug report
+wyk bugreport [-tail N] [-o file] [-full]                                # redacted environment dump for a bug report
 wyk conventions [-json]                                                  # the label contract, agent-readable
-wyk hook     <post-commit|agent-nudge|bd-create-guard|install-nudge>     # git / Claude Code hook entry points
+wyk hook     <post-commit|agent-nudge|bd-create-guard|install-nudge|dispatch>  # git / Claude Code hook entry points; dispatch replays a handoff hook
 wyk update   [-y] [-channel any|stable] [-dry-run]                       # self-update via go install
 wyk completion <bash|zsh|fish>                                           # shell completion
 wyk help [--markdown]                                                    # keymap reference
@@ -758,7 +758,7 @@ The agent moves on to other work. The bd issue now carries `human`,
 open). `tab` to the human view (or start there with `wyk -preset human`):
 
 ```
-Owner   Repo               Branch  ID                     Type  Status  Priority  Updated  Session   Title
+Turn    Repo               Branch  ID                     Type  Status  Priority  Updated  Session   Title
 HUMAN   would-you-kindly   main    would-you-kindly-2oa   task  open    P1        3h ago   5a5b8a48  Rotate the staging DB password
 HUMAN   acme-pipeline      feat/x  acme-pipeline-mc42     bug   open    P0        1h ago             Latest broken
 ```
@@ -787,7 +787,7 @@ narrow terminal the lower-value ones auto-hide to keep rows intact.
 | `Status`   | The bd lifecycle state: `open`, `in_progress`, `hooked`, `blocked`, `deferred`, `pinned`, `closed`. Closed rows are dimmed; the frozen states (`deferred`, `pinned`) render de-emphasized. |
 | `Priority` | `P0` (most urgent) through `P4` (backlog). Bump with `+` / `-`; opt into colour emphasis in `ui.json`.                   |
 | `Updated`  | How long since the issue last changed — `now`, `3h ago`, `2d ago`, or a `Jan 2` date once it's older than 30 days.       |
-| `Session`  | The Claude session that filed the issue (first 8 chars of the ID), recorded when it's created via `wyk create`. Blank for issues filed any other way. |
+| `Session`  | The Claude session that filed the issue (first 8 chars of the ID), recorded when it's created via `wyk create` or `wyk handoff -create`. Blank for issues filed any other way. |
 | `Title`    | The issue's one-line summary, capped at 50 columns for scannability. Press `enter` to read the full title, description, and notes. |
 
 Press `enter` to read the runbook, `a` to close when done, or `H` to
@@ -851,7 +851,7 @@ with light/dark adaptation, and `NO_COLOR` support.
 Developed and used on **macOS** and **Linux**; CI builds and runs the
 race-tested suite on both. Windows is not currently tested or supported —
 the instant-refresh `fsnotify` path in particular hasn't been exercised
-there (the tool degrades to the 10-second polling refresh if the watcher
+there (the tool degrades to the 20-second polling refresh if the watcher
 can't start, so it may still work, but it's unverified).
 
 `go install` builds against the toolchain in `go.mod`; on an older Go it
@@ -863,8 +863,10 @@ default `GOTOOLCHAIN=auto`).
 - **Not a replacement for `bd`.** wyk shells out to bd for all storage and
   never touches the database directly; bd remains the source of truth.
 - **Not a server.** It's a local, single-user developer tool with no
-  network service of its own — the only outbound call is an opt-in GitHub
-  release check for `wyk update`.
+  network service of its own. Its only outbound call is a GitHub release
+  check: in the background from the TUI at most once a day (turn it off
+  with `wyk config set disable_update_check true`), and on demand from
+  `wyk update`. A handoff hook, if you configure one, runs your command.
 - **Not a general project-management UI.** The scope is the agent ↔ human
   handoff loop and the views that serve it, not sprints, boards, or
   time-tracking.

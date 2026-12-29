@@ -15,7 +15,8 @@ restore command rather than trusting the empty result.
 > ## Turn column: HUMAN / AGENT / WAITING-ON-HUMAN / OTHER-AGENT
 > The TUI **Turn column** (formerly "Owner") shows whose move it is, driven by labels (NOT
 > bd's `owner`/`assignee` fields, which are out of scope here):
-> - `human` label → **HUMAN** (a human needs to act).
+> - `human` label → **HUMAN** (a human needs to act). An issue the
+>   person at the TUI claimed for themselves (`x`) shows HUMAN too.
 > - `agent-handoff` label → **OTHER-AGENT** badge (another agent is working
 >   this; THIS agent must not interfere — a human orchestrates the
 >   coordination). Excluded from the agent inbox so the "work it"
@@ -40,16 +41,19 @@ restore command rather than trusting the empty result.
 make check                    # the full local gate — run this before pushing
 ```
 
-`make check` mirrors the `test` CI workflow exactly (gofmt, docs-check,
+`make check` runs the Go gate of the `ci` workflow (gofmt, docs-check,
 `go vet`, **golangci-lint**, build, `test -race`, **govulncheck**, and
-the gitleaks scan of the whole history) plus the plugin-skills drift guard, so a green `make check` means a green
+the gitleaks scan of the whole history) plus the plugin-skills drift guard. CI also runs the
+whitespace, end-of-file, large-file and merge-conflict pre-commit hooks
+(the local hooks run them at commit time) and, on a pull request, the
+PR-title check. A green `make check` on committed work means a green
 push — provided your golangci-lint matches CI's pinned version (`make
 lint` warns if it doesn't). The Makefile exports `GOTOOLCHAIN` from
 go.mod, so a newer Go on PATH (Homebrew) no longer breaks lint with
 export-data or 'requires newer Go version' errors; set `GOTOOLCHAIN`
 yourself only to override it. It exists because
 the linter gate (golangci-lint / staticcheck) used to run only in CI — a
-red `test` workflow shipped unnoticed for a long time because local runs
+red CI run shipped unnoticed for a long time because local runs
 skipped it. Don't push on a bare `go test`; run `make check`.
 
 Individual pieces, when you want them à la carte:
@@ -64,8 +68,9 @@ make lint                     # golangci-lint at the CI-pinned version
 make vuln                     # govulncheck at the CI-pinned version (go.mod pins the patched toolchain it scans)
 ```
 
-One CI workflow (`test`) runs per push — the full gate above, on both
-ubuntu and macOS (static gates run once, on Linux).
+One CI workflow (`ci`) runs per push and pull request: the full gate
+above on ubuntu (static gates run once, there). The macOS legs run only
+on pushes to `main`.
 
 Most bd-shelling code uses a swappable runner field so tests can
 inject a stub command without needing a real `bd` binary on PATH —
@@ -87,8 +92,8 @@ mimic that pattern (e.g. `beads.Client`'s `runner`, `runScanAndRegister`'s
   `Detailer` / `MultiSource` interfaces it consumes. `BDSource` wraps one
   workspace; `MultiBDSource` parallel-fetches across many and unions the
   result. Per-sub errors travel atomically on `fetchedMsg`. `split.go`
-  is the roborev-style list + detail-pane layout (auto at 140×36, `p`
-  toggles); it reuses the stacked view's chrome builders, so a new
+  is the roborev-style list + detail-pane layout (auto at 140×36, `L`
+  toggles, `p` is an alias); it reuses the stacked view's chrome builders, so a new
   banner or prompt only needs adding in `viewList`/`chromeExtra` once.
 - **`internal/registry`** — JSON-backed registry of bd workspaces at
   `~/.config/wyk/repos.json` (XDG-aware). `Load` / `Save` / `Add` /
@@ -224,6 +229,6 @@ This repo follows the Raylytics Version Control Standard, tier 1, stack go. Sour
 - Branch from `main` as `type/short-kebab`. Every change lands as a squash-merged PR with CI green; the PR title is the Conventional Commit subject. Agent work always goes through a PR.
 - Commits follow Conventional Commits 1.0: `type(scope): subject`, subject at most 72 characters, imperative, no trailing period, then a body that says why. Types: feat, fix, perf, refactor, style, docs, test, build, ci, chore, revert. Scopes here: tui, cli, doctor, init, hooks, updater, registry, skills, plugin, docs, ci, deps, release, vc. Keep the `Closes: <bd-id>` trailer convention above; it is a footer, not a byline.
 - Never add `Co-Authored-By`, `Generated with`, or any AI byline; the commit-msg hook refuses them. Never use `--no-verify`. Never force-push `main`.
-- Secrets never enter the tree; `.env.example` lists the variables; gitleaks runs in pre-commit (the staged diff, where the hooks are installed) and in CI and `make check` (`make secrets`, the whole history).
+- Secrets never enter the tree; `op.env.example` lists the variables; gitleaks runs in pre-commit (the staged diff, where the hooks are installed) and in CI and `make check` (`make secrets`, the whole history).
 - Commands: `pre-commit install --hook-type pre-commit --hook-type commit-msg` once; lint `make lint`; test `go test -race ./...` (`make check` is the full local gate); release `scripts/release.sh X.Y.Z` (no version file: the tag is the version, goreleaser injects it; the script regenerates CHANGELOG.md with git-cliff, lands `chore(release): vX.Y.Z` through an auto-merged PR because `main` takes PRs only, then pushes the signed tag at the merge commit; `RELEASE_DRY_RUN=1` previews the section).
 - Do not commit `.claude/settings.local.json`, `QUEUE.md`, `HANDOFF*`, `.beads/`, scratch notes or session logs.

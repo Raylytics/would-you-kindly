@@ -262,12 +262,11 @@ routing within one workspace prove insufficient.
 
 **Partial-failure visibility for `wyk inbox -json`.** When one
 registered repo's bd is broken (moved, deleted, daemon unreachable),
-`wyk inbox` silently omits its contribution and returns the union
-from the working repos. The exit code is non-zero only if *every*
-repo fails. An LLM consuming the JSON should treat an unexpectedly
-empty inbox as a possible-failure signal rather than ground truth —
-the silent-partial-failure policy matches the multi-repo TUI's
-behaviour but is worth knowing.
+`wyk inbox` returns the union from the working repos and says so: the
+JSON is an `{issues, degraded, errors}` envelope, `degraded` is true,
+and `errors` names each failed repo. The exit code is non-zero only if
+*every* repo fails. An LLM consuming the JSON must check `degraded`
+before reading an empty `issues` list as "no work".
 
 ### The agent's side: `pkg/handoff` and `wyk handoff`
 
@@ -309,16 +308,12 @@ the label landed, the issue is left flagged with the previous
 description — a retry preserves the flag, so the human can still
 discover the handoff while the agent figures out the recovery.
 
-**`-create` mode and the orphan policy.** `wyk handoff -create
-"<title>"` runs `bd create` first, then `BounceToHuman` against the
-new ID. The two steps are NOT transactional: if `bd create` succeeds
-but `BounceToHuman` fails afterwards, the issue exists with the
-`src:agent` label and the bd-default description, but without the
-`human` label or the runbook. We deliberately do NOT auto-delete the
-orphan — losing data on a transient bd hiccup is worse than the
-orphan, and a recoverable orphan can be retried. The CLI prints an
-explicit WARNING with the orphan ID and cleanup commands; agents
-consuming the CLI's exit codes should check stderr too.
+**`-create` mode.** `wyk handoff -create
+"<title>"` files the issue already handed off in ONE `bd create`: the
+`human` and `src:agent` labels and the runbook are part of that write,
+so there is no half-handed-off issue to clean up if it fails. Handing
+off an existing id goes through `BounceToHuman`, which is idempotent:
+running it again after a failure is the repair.
 
 **The handoff hook and `external_ref`.** When a handoff hook is
 configured (`wyk config set hooks.handoff.command …`), every
@@ -601,9 +596,10 @@ same commit.
 
 The contract is **additive by design**, which keeps migration cheap:
 
-- Every version so far only *adds* an optional label (`v2` added
-  `agent-handoff`; a future `v3` adds `src:agent:<name>`). Existing issues
-  stay valid — an issue filed under `v1` is still a correct `v2`/`v3` issue;
+- Every version so far only *adds* an optional label or metadata key
+  (`v2` added `agent-handoff`; `v3` added `src:agent:<name>`; `v4` added
+  the `wyk.lease.*` stamp). Existing issues
+  stay valid — an issue filed under `v1` is still a correct later-version issue;
   it simply doesn't carry the newer optional labels. **No relabeling is
   required to upgrade.**
 - Because the encoding is plain bd labels with no parallel storage,

@@ -1,5 +1,5 @@
-# wyk Makefile. `make check` is the one local gate that mirrors the
-# `test` CI workflow — run it before pushing. The rest are the pieces
+# wyk Makefile. `make check` is the one local gate that mirrors the Go
+# gate of the `ci` workflow — run it before pushing. The rest are the pieces
 # it composes plus tasks Go's default tooling doesn't cover: the
 # committed doc snapshots the would-you-kindly.raylytics.io docs agent
 # reads, and the plugin-skills sync.
@@ -17,8 +17,9 @@ backlog-snapshot-check:
 	@./scripts/backlog-snapshot-check.sh
 
 # Tool versions are pinned once, in .tool-versions (mise/asdf format), and
-# read here and by .github/workflows/ci.yml, so `make lint` and CI run the
-# same golangci-lint against the same Go toolchain. Bump .tool-versions
+# read here; .github/workflows/ci.yml runs the linter through `make
+# lint`, so local runs and CI use the same golangci-lint against the same
+# Go toolchain. Bump .tool-versions
 # (and the `go` line in go.mod for Go) in one commit.
 GO_VERSION := $(shell awk '$$1 == "golang" {print $$2}' .tool-versions)
 GOLANGCI_VERSION := v$(shell awk '$$1 == "golangci-lint" {print $$2}' .tool-versions)
@@ -157,10 +158,13 @@ secrets:
 		echo "secrets: this is a shallow clone, so the scan would cover only the commits it has; fetch full history first (git fetch --unshallow, or fetch-depth: 0 in CI)"; exit 1; fi
 	@echo "==> gitleaks $(GITLEAKS_VERSION) (git history)"; go run github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION) git --redact --no-banner
 
-# The full local gate. Runs the same checks as the `test` CI workflow,
-# in the same order, so a green `make check` means a green push — the
-# missing link that let a golangci-lint failure ship unnoticed. Also runs
-# the plugin-skills drift guard (a local check CI doesn't yet run).
+# The full local gate. Runs the same checks as the `test` job of the
+# `ci` workflow, in the same order, so a green `make check` means a green
+# push — the missing link that let a golangci-lint failure ship
+# unnoticed. Also runs the plugin-skills drift guard (a local check CI
+# doesn't yet run). CI additionally runs the generic pre-commit hooks
+# (whitespace, end-of-file, large files, merge conflicts) and the
+# PR-title check.
 check:
 	@echo "==> toolchain $$(go version | sed 's/^go version //') (GOTOOLCHAIN=$(GOTOOLCHAIN))"; \
 	if [ "$(GOTOOLCHAIN)" != "$(GO_MOD_TOOLCHAIN)" ]; then \
@@ -178,11 +182,11 @@ check:
 	@echo "==> go test -race"; go test -race -timeout 5m ./...
 	@$(MAKE) --no-print-directory vuln
 	@$(MAKE) --no-print-directory secrets
-	@echo "check: all local gates passed (mirrors the test CI workflow)"
+	@echo "check: all local gates passed (mirrors the test job of the ci workflow)"
 
 help:
 	@echo "Targets:"
-	@echo "  check                run the full local gate (mirrors the test CI workflow) — use before pushing"
+	@echo "  check                run the full local gate (mirrors the test job of the ci workflow) — use before pushing"
 	@echo "  lint                 golangci-lint run (CI-pinned version)"
 	@echo "  vuln                 govulncheck ./... (CI-pinned version; run by CI + make check)"
 	@echo "  secrets              gitleaks over the whole git history (pre-commit-pinned version; run by CI + make check)"

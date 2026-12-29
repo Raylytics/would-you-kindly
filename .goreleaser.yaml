@@ -4,7 +4,7 @@
 #
 # IMPORTANT: the release.yml goreleaser step needs HOMEBREW_TAP_GITHUB_TOKEN
 # (a fine-grained PAT with contents:write on raylytics/homebrew-wyk) and the
-# tap repo to exist, or `brews:` publishing fails the release. Do not tag
+# tap repo to exist, or `homebrew_casks:` publishing fails the release. Do not tag
 # until both are in place. Validate locally with:
 #   goreleaser check
 #   goreleaser release --snapshot --clean
@@ -27,8 +27,9 @@ builds:
     goarch:
       - amd64
       - arm64
-    # Windows is omitted: the README marks it untested, so shipping a
-    # Windows archive would over-promise. Honest scope > broad scope.
+    # Windows is omitted: the README supports it through WSL only (the
+    # Linux build), so shipping a native Windows archive would
+    # over-promise. Honest scope > broad scope.
     #
     # wyk's --version reads debug.ReadBuildInfo, which reports "(devel)"
     # under goreleaser's clean `go build`. Stamp the tag into

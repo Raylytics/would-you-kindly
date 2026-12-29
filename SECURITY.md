@@ -22,19 +22,29 @@ stay anonymous.
 
 `wyk` is a local developer tool: it shells out to `bd`, `git`, and `go`,
 and reads/writes files under your home and repo directories. It has no
-network-service surface of its own (the only outbound call is an
-opt-in GitHub release check for `wyk update`). Reports about local-only
+network-service surface of its own. Its own outbound calls are to
+GitHub's release API (see the security model below); a handoff hook, if
+you configure one, runs your command, which may call out. Reports about local-only
 behavior that requires an attacker to already control your shell,
 `$PATH`, or repo contents are lower priority, but still welcome.
 
 ## Security model
 
 `wyk` is a local, single-user tool. It has no daemon and no network
-service; the only outbound call is an opt-in GitHub release check for
-`wyk update`. There is **no telemetry** — wyk never reports usage,
-repo names, paths, or issue content anywhere.
+service. There is **no telemetry** — wyk never reports usage, repo
+names, paths, or issue content anywhere.
 
-**What it executes.** wyk runs two things on your behalf:
+**What it sends.** wyk itself makes one kind of outbound call: a request
+to `api.github.com` for this project's release list. The TUI makes it in
+the background by default, at most once every 24 hours (the answer is
+cached), to show an "update available" hint; `wyk update` and
+`wyk version --check` make it on demand. The request carries no repo or
+issue data. Turn the background check off with
+`wyk config set disable_update_check true`. Anything else that leaves
+your machine does so through a command you configured: the handoff hook
+below.
+
+**What it executes.** wyk runs these on your behalf:
 
 - **The `bd` binary on your `PATH`** — every read and write goes through
   bd (with `--dolt-auto-commit=on` on writes); wyk never touches the Dolt
@@ -44,6 +54,15 @@ repo names, paths, or issue content anywhere.
   named in `Closes: <id>` commit trailers. wyk preserves a pre-existing
   hook with `-chain` (e.g. to sit after roborev's) and only clobbers one
   with explicit `-force`; `-uninstall` restores the saved `post-commit.pre-wyk`.
+- **The handoff hook, if you set one** (`hooks.handoff.command` in
+  config, off by default). wyk runs your command through `sh -c` when an
+  issue is handed to a human, bounced back, or closed, and gives it the
+  full issue (title, description, notes, labels) on standard input. The command
+  is yours, and so is whatever it does with that content, including
+  sending it to another service.
+- **`$EDITOR`**, when you edit an issue from the TUI.
+- **`go install`**, when `wyk update` installs a newer release on a
+  machine where wyk was installed with Go.
 
 **What it trusts.** Issue text (titles, descriptions, runbooks, labels)
 from any bd workspace you register is **untrusted input** — it can contain
@@ -54,7 +73,19 @@ cursor, rewrite the screen, or hijack the terminal. Register only
 workspaces whose contents — and whose `post-commit` hooks, which run when
 *you* commit there — you're willing to trust.
 
-**Local state.** wyk reads and writes the registry at
-`~/.config/wyk/repos.json` (XDG-aware), an optional `theme.json` color
-overlay, and each initialized repo's `.git/hooks/post-commit`. Nothing
-leaves your machine.
+**Local state.** wyk reads and writes the following; its config, state
+and log files are created owner-only:
+
+- `~/.config/wyk/` (XDG-aware): the registry `repos.json`, `config.json`,
+  UI state, saved filters, and an optional `theme.json` color overlay;
+- `~/.local/state/wyk/`: logs (`bd-errors.log`, crash logs) and the Stop
+  hook's per-session state;
+- `~/.cache/wyk/`: the last fetched issue list (issue titles and text,
+  for a fast start) and the cached release check;
+- `~/.claude/skills/`, when you run `wyk skills install`, and Claude
+  Code's settings file, when you run `wyk hook install-nudge`;
+- each initialized repo's git hooks directory (`post-commit`).
+
+wyk sends none of this anywhere. The two ways content leaves your
+machine are the release check above (no content) and a handoff hook you
+configured.

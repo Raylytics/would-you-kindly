@@ -259,4 +259,7 @@ fi
 [ "$(git rev-parse HEAD)" = "$merged" ] || echo "note: main moved past the release commit (${merged:0:7}); tagging that commit, not HEAD"
 git tag -s -a "$TAG" -m "$TAG" "$merged"
 git push origin "$TAG"
+# The release branch was squash-merged and deleted on the remote; drop the
+# local copy too, or one is left in the checkout per release.
+git branch -D "$BRANCH" >/dev/null 2>&1 || true
 echo "== $TAG pushed at ${merged:0:7}; release.yml creates the GitHub Release"

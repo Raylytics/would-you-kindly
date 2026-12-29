@@ -138,11 +138,12 @@ committed, the `issues.jsonl` export is not committed, and it is not
 pushed to this repository either: bd's Dolt sync writes the whole
 database to `refs/dolt/data` on the remote, which on a public
 repository anyone can fetch. Issue owner fields carry a personal email
-and some issue text references private client work. The numbers in the README (330+
-issues, median 12h to close a human-flagged issue) come from
-`wyk stats` and `bd stats` run against it; publishing a scrubbed,
-read-only snapshot is tracked as an open decision for the maintainer
-(`would-you-kindly-j9fu`, itself a `wyk handoff` with a runbook).
+and some issue text references private client work. The numbers in the README (issue
+count, median time to close a human-flagged issue) come from
+`wyk stats` run against it. A scrubbed, read-only snapshot is published
+as [`docs/backlog-snapshot.md`](backlog-snapshot.md): titles, status,
+priority, the contract labels and dates, nothing else (the decision was
+`would-you-kindly-j9fu`, itself a `wyk handoff` with a runbook).
 
 ## Running the loop in your repo
 
