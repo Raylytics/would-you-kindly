@@ -228,11 +228,26 @@ func (e *errHeldByOther) Error() string {
 // claimOpts parameterises one claimIssue run.
 type claimOpts struct {
 	me     string
-	ttl    time.Duration
+	ttl    time.Duration // length of the lease this run writes
 	branch string
 	now    time.Time
 	force  bool
 	renew  bool // renew-only: refuse rather than claim when not held by me
+	// judge is the TTL an EXISTING lease is read against (only an implicit
+	// lease, a bare bd claim with no stamp, depends on it: it expires at
+	// updated_at + TTL). Zero means ttl. `wyk claim -ttl` sets it to the
+	// configured TTL, so a short lease for myself does not also shorten
+	// everyone else's and take their issue without -force
+	// (would-you-kindly-ugr5).
+	judge time.Duration
+}
+
+// judgeTTL is the TTL existing leases are read against.
+func (o claimOpts) judgeTTL() time.Duration {
+	if o.judge > 0 {
+		return o.judge
+	}
+	return o.ttl
 }
 
 // claimIssue is the lease state machine for one issue:
@@ -260,7 +275,7 @@ func claimIssue(ctx context.Context, c claimClient, id string, o claimOpts) (cla
 	until := o.now.Add(o.ttl)
 	stamp := lease.Stamp(o.me, until, o.branch)
 	out := claimOutcome{ID: id, Owner: o.me, Until: until, Branch: o.branch}
-	l := lease.Of(i, o.now, o.ttl)
+	l := lease.Of(i, o.now, o.judgeTTL())
 	// Fences: a `human` issue is the human's move and an `agent-handoff`
 	// issue belongs to another agent by human orchestration — neither is
 	// ours to check out, whatever bd's assignee says. `wyk next` never
@@ -280,7 +295,7 @@ func claimIssue(ctx context.Context, c claimClient, id string, o claimOpts) (cla
 		// Mine — live, or lapsed with nobody having taken it since as far
 		// as this read shows. Re-stamping IS the resume; going through the
 		// takeover path would note "taken over by me from me".
-		timedOut, err := renewLease(ctx, c, id, o.me, stamp, o.now, o.ttl)
+		timedOut, err := renewLease(ctx, c, id, o.me, stamp, o.now, o.judgeTTL())
 		if err != nil {
 			return out, err
 		}
@@ -397,7 +412,7 @@ func takeOver(ctx context.Context, c claimClient, i beads.Issue, o claimOpts, st
 			return false, fmt.Errorf("took over %s but could not re-read it to confirm: %w", id, err)
 		}
 		if !stampLanded(cur, stamp, o.me) {
-			return false, lostTo(cur, lease.Of(cur, o.now, o.ttl), o.me, o.now, errors.New("another writer's claim landed on top of this one"))
+			return false, lostTo(cur, lease.Of(cur, o.now, o.judgeTTL()), o.me, o.now, errors.New("another writer's claim landed on top of this one"))
 		}
 		return false, nil
 	}
@@ -416,7 +431,7 @@ func takeOver(ctx context.Context, c claimClient, i beads.Issue, o claimOpts, st
 		case errors.Is(err, beads.ErrTimedOut) && cur.Status == i.Status && cur.Assignee == holder:
 			return false, fmt.Errorf("%w; a re-read shows the write did not land, so a retry is safe", err)
 		default:
-			return false, lostTo(cur, lease.Of(cur, o.now, o.ttl), o.me, o.now, err)
+			return false, lostTo(cur, lease.Of(cur, o.now, o.judgeTTL()), o.me, o.now, err)
 		}
 	}
 	if err := c.Claim(ctx, id, o.me, stamp); err != nil {
@@ -430,7 +445,7 @@ func takeOver(ctx context.Context, c claimClient, i beads.Issue, o claimOpts, st
 		if cur.Status == "open" && cur.Assignee == "" {
 			return false, fmt.Errorf("released %s from %s, but claiming it then failed, so nobody holds it now; run `wyk claim %s` again: %w", id, sanitize.Inline(holder), id, err)
 		}
-		return false, lostTo(cur, lease.Of(cur, o.now, o.ttl), o.me, o.now, err)
+		return false, lostTo(cur, lease.Of(cur, o.now, o.judgeTTL()), o.me, o.now, err)
 	}
 	return timedOut, nil
 }
@@ -486,7 +501,7 @@ func claimUnleased(ctx context.Context, c claimClient, i beads.Issue, o claimOpt
 		}
 		if cur.Status != i.Status {
 			repairCleared(ctx, c, cur, prevAssignee, o.me)
-			if l := lease.Of(cur, o.now, o.ttl); l.State == lease.Live {
+			if l := lease.Of(cur, o.now, o.judgeTTL()); l.State == lease.Live {
 				return out, &errHeldByOther{id: id, l: l, now: o.now}
 			}
 			// Closed, deferred, blocked… under us: not someone's checkout,
@@ -507,7 +522,7 @@ func claimUnleased(ctx context.Context, c claimClient, i beads.Issue, o claimOpt
 		landed := errors.Is(err, beads.ErrTimedOut) && stampLanded(cur, stamp, o.me)
 		if !landed {
 			repairCleared(ctx, c, cur, prevAssignee, o.me)
-			if l := lease.Of(cur, o.now, o.ttl); l.State == lease.Live && l.Owner != o.me {
+			if l := lease.Of(cur, o.now, o.judgeTTL()); l.State == lease.Live && l.Owner != o.me {
 				return out, &errHeldByOther{id: id, l: l, now: o.now}
 			}
 			if beads.IsAlreadyClaimed(err) {
@@ -633,16 +648,35 @@ func takeoverNote(prev lease.Lease, me string, now time.Time) string {
 		owner, prev.Until.UTC().Format(time.RFC3339), me, now.UTC().Format(time.RFC3339))
 }
 
-// releaseIssue drops my lease: clears assignee + metadata and reopens.
+// releaseNote is the audit line left on an issue whose lease was released
+// by someone other than its holder, so the holder can see who put their
+// work back in the pool and when.
+func releaseNote(prev lease.Lease, me string, now time.Time) string {
+	owner := prev.Owner
+	if owner == "" {
+		owner = "an unrecorded holder"
+	}
+	if prev.State == lease.Live {
+		return fmt.Sprintf("wyk claim: lease forcibly released from %s by %s at %s (was live, %s)",
+			owner, me, now.UTC().Format(time.RFC3339), lease.Remaining(prev, now))
+	}
+	return fmt.Sprintf("wyk claim: lease from %s expired at %s; released by %s at %s",
+		owner, prev.Until.UTC().Format(time.RFC3339), me, now.UTC().Format(time.RFC3339))
+}
+
+// releaseIssue drops a lease: clears assignee + metadata and reopens.
 // Refuses to release someone else's live lease unless forced, so one
-// agent can't silently unseat another by "releasing".
+// agent can't silently unseat another by "releasing". Releasing a lease
+// that is not mine (forced, or expired) leaves a note naming the holder.
+// Action is set only once the release is on the issue, so a refusal's
+// outcome does not say "released".
 func releaseIssue(ctx context.Context, c claimClient, id string, o claimOpts) (claimOutcome, error) {
 	i, err := c.Show(ctx, id)
 	if err != nil {
 		return claimOutcome{}, err
 	}
-	l := lease.Of(i, o.now, o.ttl)
-	out := claimOutcome{ID: id, Owner: o.me, Action: actionReleased, Previous: l.Owner}
+	l := lease.Of(i, o.now, o.judgeTTL())
+	out := claimOutcome{ID: id, Owner: o.me, Previous: l.Owner}
 	if l.State == lease.None {
 		return out, fmt.Errorf("%s is not claimed (status %s)", id, i.Status)
 	}
@@ -654,6 +688,13 @@ func releaseIssue(ctx context.Context, c claimClient, id string, o claimOpts) (c
 			return out, err
 		}
 		out.BDTimedOut = true
+	}
+	out.Action = actionReleased
+	if l.Owner != o.me {
+		if err := c.Note(ctx, id, releaseNote(l, o.me, o.now)); err != nil {
+			// The release landed; only the trail note failed.
+			return out, fmt.Errorf("released %s but could not record the note: %w", id, err)
+		}
 	}
 	return out, nil
 }
@@ -861,6 +902,9 @@ func runClaim(args []string) int {
 		fmt.Fprintln(os.Stderr, "wyk claim:", err)
 		return 64
 	}
+	// -ttl is the length of the lease this run writes. Existing leases
+	// are still read against the configured TTL.
+	judge := ttl
 	if *ttlFlag != "" {
 		if ttl, err = lease.ParseTTL(*ttlFlag); err != nil {
 			fmt.Fprintln(os.Stderr, "wyk claim: -ttl:", err)
@@ -915,7 +959,7 @@ func runClaim(args []string) int {
 	}
 	maybeAutoRegister("wyk claim", c.Dir, os.Stderr)
 
-	opts := claimOpts{me: me, ttl: ttl, branch: currentBranch(c.Dir), now: now, force: *force, renew: *renew}
+	opts := claimOpts{me: me, ttl: ttl, branch: currentBranch(c.Dir), now: now, force: *force, renew: *renew, judge: judge}
 	var out claimOutcome
 	if *release {
 		out, err = releaseIssue(ctx, c, id, opts)
@@ -932,9 +976,9 @@ func runClaim(args []string) int {
 			}
 			return exitHeldByOther
 		}
-		if out.Action == actionTookOver {
-			// The takeover itself landed; only the note failed. Say so
-			// on stdout like a success, exit 1 for the partial.
+		if out.Action == actionTookOver || out.Action == actionReleased {
+			// The takeover or release itself landed; only the note failed.
+			// Say so on stdout like a success, exit 1 for the partial.
 			printClaimOutcome(out, *asJSON, *compact)
 		}
 		return 1
