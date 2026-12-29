@@ -56,10 +56,12 @@ done. The agent's inbox is then anything matching:
 
     ` + agentInboxQuery + `
 
-…minus any issue whose defer_until date is still ahead (bd ready's rule;
-bd's query language has no defer field, so 'wyk inbox' applies it). Read
-the inbox with 'wyk inbox' (-json for structured ingest), not the raw
-query, or a task deferred to a later date shows up as work for now.
+…minus any issue whose defer_until date is still ahead, and any issue
+with an open blocker (bd ready's rules; bd's query language has no defer
+field, and 'bd dep add' does not set the blocked status, so 'wyk inbox'
+applies both). Read the inbox with 'wyk inbox' (-json for structured
+ingest), not the raw query, or a task deferred to a later date, or one
+waiting on another issue, shows up as work for now.
 
 By default 'wyk inbox' (and the other multi-repo commands: stats, activity,
 dashboard, depgraph, export) query EVERY registered repo, so a human can

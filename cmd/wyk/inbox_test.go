@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -289,5 +290,43 @@ func TestIssueJSON_CarriesDeferUntil(t *testing.T) {
 	out, _ = json.Marshal(beads.Issue{ID: "y"})
 	if strings.Contains(string(out), "defer_until") {
 		t.Errorf("an issue with no defer date should not emit the field: %s", out)
+	}
+}
+
+type fakeBlockedLister struct {
+	ids   map[string]bool
+	err   error
+	calls int
+}
+
+func (f *fakeBlockedLister) BlockedIDs(context.Context) (map[string]bool, error) {
+	f.calls++
+	return f.ids, f.err
+}
+
+// An issue waiting on an open blocker is not inbox work: bd ready leaves
+// it out and so does the inbox now, whatever its stored status
+// (would-you-kindly-1ifa).
+func TestDropBlocked(t *testing.T) {
+	free := beads.Issue{ID: "x-free"}
+	waiting := beads.Issue{ID: "x-waiting", DependencyCount: 1}
+	done := beads.Issue{ID: "x-blocker-closed", DependencyCount: 1} // its blocker is closed: bd does not list it
+
+	f := &fakeBlockedLister{ids: map[string]bool{"x-waiting": true}}
+	got := dropBlocked(context.Background(), f, []beads.Issue{free, waiting, done})
+	if len(got) != 2 || got[0].ID != "x-free" || got[1].ID != "x-blocker-closed" {
+		t.Errorf("got %+v, want x-free and x-blocker-closed", got)
+	}
+
+	// No row has a dependency: bd is not asked.
+	f = &fakeBlockedLister{ids: map[string]bool{"x-free": true}}
+	if got := dropBlocked(context.Background(), f, []beads.Issue{free}); len(got) != 1 || f.calls != 0 {
+		t.Errorf("no dependencies: got %d rows, %d bd calls; want 1 and 0", len(got), f.calls)
+	}
+
+	// bd cannot say: keep the rows rather than hide work.
+	f = &fakeBlockedLister{err: errors.New("boom")}
+	if got := dropBlocked(context.Background(), f, []beads.Issue{free, waiting}); len(got) != 2 {
+		t.Errorf("bd failed: got %d rows, want both kept", len(got))
 	}
 }

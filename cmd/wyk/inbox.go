@@ -269,8 +269,47 @@ func fetchInbox(subs []inboxSub, query string) ([]beads.Issue, []subError) {
 		issues[i], errs[i] = retryRead(context.Background(), func(ctx context.Context) ([]beads.Issue, error) {
 			return subs[i].client.Query(ctx, query)
 		})
+		if errs[i] == nil {
+			issues[i] = dropBlocked(context.Background(), subs[i].client, issues[i])
+		}
 	})
 	return splitInboxResults(subs, issues, errs)
+}
+
+// blockedLister is the one bd read dropBlocked needs.
+type blockedLister interface {
+	BlockedIDs(ctx context.Context) (map[string]bool, error)
+}
+
+// dropBlocked removes the issues that have an open blocker. The inbox
+// query excludes status=blocked, but `bd dep add` leaves the status
+// alone, so an issue waiting on another one was still listed and the
+// "work it" instruction fired on it while `bd ready` left it out and the
+// TUI showed WAITING-ON-HUMAN (would-you-kindly-1ifa). bd is asked only
+// when a row reports a blocking dependency at all. Best-effort: if bd
+// cannot say, the rows are kept, as before.
+func dropBlocked(ctx context.Context, c blockedLister, issues []beads.Issue) []beads.Issue {
+	hasDeps := false
+	for _, i := range issues {
+		if i.DependencyCount > 0 || len(i.BlockingDependencies()) > 0 {
+			hasDeps = true
+			break
+		}
+	}
+	if !hasDeps {
+		return issues
+	}
+	blocked, err := c.BlockedIDs(ctx)
+	if err != nil || len(blocked) == 0 {
+		return issues
+	}
+	out := make([]beads.Issue, 0, len(issues))
+	for _, i := range issues {
+		if !blocked[i.ID] {
+			out = append(out, i)
+		}
+	}
+	return out
 }
 
 // splitInboxResults is the pure half of fetchInbox: it partitions the

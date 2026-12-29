@@ -259,3 +259,67 @@ func TestLeaseBranchDir(t *testing.T) {
 		t.Errorf("no workspace dir (the cwd workspace): got %q, want it left empty", got)
 	}
 }
+
+// An epic with an open child is a container, not work: it is not offered,
+// its children are. One with no open child is offered (someone has to
+// plan or close it), and one I already hold stays visible so I can
+// release it (would-you-kindly-a6xp).
+func TestRankNext_EpicWithOpenChildrenIsNotOffered(t *testing.T) {
+	now := claimNow
+	epic := func(id string) beads.Issue {
+		return beads.Issue{ID: id, Status: "open", Priority: 0, IssueType: "epic"}
+	}
+	held := leased("r1-held-epic", "me", now.Add(time.Hour), 0)
+	held.IssueType = "epic"
+	f := nextFetch{sub: inboxSub{name: "r1"},
+		inProgress: []beads.Issue{held},
+		ready: []beads.Issue{
+			epic("r1-busy-epic"),
+			epic("r1-empty-epic"),
+			{ID: "r1-busy-epic.1", Status: "open", Priority: 2, IssueType: "task", Parent: "r1-busy-epic"},
+		},
+		busyEpics: map[string]bool{"r1-busy-epic": true, "r1-held-epic": true},
+	}
+	rows, _ := rankNext([]nextFetch{f}, "me", now, time.Hour)
+	var ids []string
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+	}
+	if got, want := strings.Join(ids, " "), "r1-held-epic r1-empty-epic r1-busy-epic.1"; got != want {
+		t.Errorf("ranked %q, want %q", got, want)
+	}
+}
+
+// After a claim, a list that -limit cut to nothing prints no "nothing to
+// work on" sentence under the claim line, with or without a failed repo;
+// the repo-failure notice is still printed. Without a claim, and with
+// rows left, the output is as before.
+func TestRenderNextAfterClaim(t *testing.T) {
+	claimed := &claimOutcome{ID: "x-1"}
+	row := []nextRow{{Issue: beads.Issue{ID: "x-1", Title: "probe"}}}
+	failed := []repoError{{Repo: "r2", Error: "boom"}}
+	cases := []struct {
+		name     string
+		res      nextResult
+		wantNone bool // no "nothing to work on" sentence
+		want     string
+	}{
+		{"claimed, list cut to nothing", nextResult{Claimed: claimed}, true, ""},
+		{"claimed, cut to nothing, a repo failed", nextResult{Claimed: claimed, Degraded: true, Errors: failed}, true, "1 repo(s) failed"},
+		{"claimed, rows left", nextResult{Claimed: claimed, Issues: row}, true, "1 candidate(s)"},
+		{"no claim, empty list", nextResult{}, false, "nothing to work on"},
+		{"no claim, empty, a repo failed", nextResult{Degraded: true, Errors: failed}, false, "1 repo(s) failed"},
+	}
+	for _, tc := range cases {
+		out, _ := captureOutErr(t, func() { renderNextAfterClaim(tc.res, claimNow) })
+		if tc.wantNone && strings.Contains(out, "nothing to work on") {
+			t.Errorf("%s: output %q says nothing to work on right after a claim", tc.name, out)
+		}
+		if !strings.Contains(out, tc.want) {
+			t.Errorf("%s: output %q, want it to contain %q", tc.name, out, tc.want)
+		}
+		if tc.name == "claimed, list cut to nothing" && out != "" {
+			t.Errorf("%s: output %q, want nothing", tc.name, out)
+		}
+	}
+}

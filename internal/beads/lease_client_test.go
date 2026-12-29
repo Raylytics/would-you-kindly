@@ -185,3 +185,38 @@ func TestListInProgress_Argv(t *testing.T) {
 		t.Fatalf("argv=%q\nwant %q", got, want)
 	}
 }
+
+func TestEpicsWithOpenChildren(t *testing.T) {
+	r := &fakeRunner{stdout: []byte(`[
+	  {"epic":{"id":"x-busy"},"total_children":3,"closed_children":1},
+	  {"epic":{"id":"x-done"},"total_children":2,"closed_children":2},
+	  {"epic":{"id":"x-empty"},"total_children":0,"closed_children":0}]`)}
+	c := newTestClient(r)
+	got, err := c.EpicsWithOpenChildren(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got["x-busy"] || got["x-done"] || got["x-empty"] || len(got) != 1 {
+		t.Errorf("got %v, want only x-busy", got)
+	}
+	if want := []string{"epic", "status", "--json"}; !reflect.DeepEqual(r.calls[0].args, want) {
+		t.Fatalf("argv=%q\nwant %q", r.calls[0].args, want)
+	}
+	// No epics at all: bd prints nothing, which is not an error.
+	c = newTestClient(&fakeRunner{stdout: nil})
+	if got, err := c.EpicsWithOpenChildren(context.Background()); err != nil || len(got) != 0 {
+		t.Errorf("empty output: got %v err %v", got, err)
+	}
+}
+
+func TestBlockedIDs(t *testing.T) {
+	r := &fakeRunner{stdout: []byte(`[{"id":"x-1","blocked_by":["x-2"]},{"id":"x-3"}]`)}
+	c := newTestClient(r)
+	got, err := c.BlockedIDs(context.Background())
+	if err != nil || !got["x-1"] || !got["x-3"] || len(got) != 2 {
+		t.Fatalf("got %v err %v", got, err)
+	}
+	if want := []string{"blocked", "--json"}; !reflect.DeepEqual(r.calls[0].args, want) {
+		t.Fatalf("argv=%q\nwant %q", r.calls[0].args, want)
+	}
+}

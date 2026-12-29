@@ -560,6 +560,13 @@ A bare word is not a trailer: a subject such as `Fixes CI` or a body
 line `fixes it` closes nothing, and neither does a short hash on its
 own (`Closes: ma5`).
 
+**An issue with an open blocker is not closed.** The hook runs a plain
+`bd close`, and bd refuses to close an issue that another open issue
+blocks ("cannot close …: blocked by open issues"). The commit still
+succeeds; the only sign is the hook's error line after it, and the
+issue stays open. Close the blocker first, or remove the dependency
+(`bd dep remove`), then close the issue by hand.
+
 If the active `post-commit` hook already exists from another tool
 (e.g. `roborev`, `husky`, `pre-commit`), a bare `wyk init` leaves it
 alone, warns that auto-close won't run, and finishes the rest of the

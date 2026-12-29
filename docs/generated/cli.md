@@ -143,7 +143,7 @@ wyk claim -force would-you-kindly-1k2j     # take over a LIVE lease (leaves a no
 
 ## `wyk next`
 
-What should I work on? One ranked list for an agent: agent inbox items first (work a human bounced back), then `bd ready`, minus anything another identity holds a LIVE lease on, minus `agent-handoff` and `human` rows. -claim atomically claims the top pick (wyk-contract/v4): exit 4 when there is nothing to claim, exit 3 when someone else took the top pick between the read and the claim (run it again for the next one).
+What should I work on? One ranked list for an agent: agent inbox items first (work a human bounced back), then `bd ready`, minus anything another identity holds a LIVE lease on, minus `agent-handoff` and `human` rows, minus epics that still have an open child (the work is in the children). -claim atomically claims the top pick (wyk-contract/v4): exit 4 when there is nothing to claim, exit 3 when someone else took the top pick between the read and the claim (run it again for the next one).
 
 ```
 wyk next [-C <dir>] [-all] [-repo name] [-identity name] [-limit N] [-claim] [-json] [-compact] [-slim]
