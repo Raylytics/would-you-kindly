@@ -114,6 +114,8 @@ func fetchNext(ctx context.Context, subs []inboxSub) []nextFetch {
 			return s.client.Query(ctx, inboxQuery)
 		}); err != nil {
 			errs = append(errs, fmt.Errorf("inbox: %w", err))
+		} else {
+			f.inbox = dropBlocked(ctx, s.client, f.inbox)
 		}
 		if f.ready, err = retryRead(ctx, s.client.Ready); err != nil {
 			errs = append(errs, fmt.Errorf("ready: %w", err))

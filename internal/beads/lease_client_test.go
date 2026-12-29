@@ -208,3 +208,15 @@ func TestEpicsWithOpenChildren(t *testing.T) {
 		t.Errorf("empty output: got %v err %v", got, err)
 	}
 }
+
+func TestBlockedIDs(t *testing.T) {
+	r := &fakeRunner{stdout: []byte(`[{"id":"x-1","blocked_by":["x-2"]},{"id":"x-3"}]`)}
+	c := newTestClient(r)
+	got, err := c.BlockedIDs(context.Background())
+	if err != nil || !got["x-1"] || !got["x-3"] || len(got) != 2 {
+		t.Fatalf("got %v err %v", got, err)
+	}
+	if want := []string{"blocked", "--json"}; !reflect.DeepEqual(r.calls[0].args, want) {
+		t.Fatalf("argv=%q\nwant %q", r.calls[0].args, want)
+	}
+}

@@ -206,6 +206,32 @@ func (c *Client) EpicsWithOpenChildren(ctx context.Context) (map[string]bool, er
 	return busy, nil
 }
 
+// BlockedIDs runs `bd blocked --json` and returns the IDs of the issues
+// that have an open blocker. bd keeps such an issue's stored status as it
+// was (`bd dep add` does not set `blocked`), so a status filter cannot
+// find them (would-you-kindly-1ifa).
+func (c *Client) BlockedIDs(ctx context.Context) (map[string]bool, error) {
+	out, err := c.run(ctx, nil, "blocked", "--json")
+	if err != nil {
+		return nil, err
+	}
+	var rows []struct {
+		ID string `json:"id"`
+	}
+	if len(bytes.TrimSpace(out)) > 0 {
+		if err := json.Unmarshal(out, &rows); err != nil {
+			return nil, fmt.Errorf("bd blocked: %w", err)
+		}
+	}
+	ids := make(map[string]bool, len(rows))
+	for _, r := range rows {
+		if r.ID != "" {
+			ids[r.ID] = true
+		}
+	}
+	return ids, nil
+}
+
 // List runs `bd list --limit=0 --json`, returning all non-closed
 // issues. This is what the "all" preset maps to — the TUI's default
 // view should be "everything you might still need to do", not

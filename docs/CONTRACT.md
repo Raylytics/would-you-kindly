@@ -71,7 +71,9 @@ a future date or unstable subsystem (`deferred`), or another
 agent's hook (`hooked`, bd 1.0.4's in-flight marker) — and
 surfacing the issue as "work this now" sends the agent chasing an
 unblocker that hasn't arrived (it reappears the moment its status
-returns to open). An issue whose `defer_until` date is still ahead
+returns to open). An issue with an open blocker is left out the same
+way even when its status was never set to `blocked` (`bd dep add` does
+not change the status; wyk asks `bd blocked`). An issue whose `defer_until` date is still ahead
 is left out as well, whatever its status, as `bd ready` does: `bd
 update <id> --defer <date> --status open` leaves an issue open but not
 yet due. bd's query language has no defer field, so `wyk inbox`
