@@ -15,8 +15,9 @@ set -euo pipefail
 # the same dir the tape reads from. render-demo.sh passes this explicitly.
 DEMO_DIR="${1:-/tmp/wyk-demo}"
 
-# The bd-create guard (wyk hook) only blocks `wyk create`; we call bd
-# directly here, but set this so the script is safe under any wrapper.
+# The bd-create guard (a Claude Code tool hook) steers an agent's
+# `bd create` to `wyk create`. It does not see commands inside a script
+# run from a shell, but set the bypass so this is safe under any wrapper.
 export WYK_ALLOW_BD_CREATE=1
 
 rm -rf "$DEMO_DIR"

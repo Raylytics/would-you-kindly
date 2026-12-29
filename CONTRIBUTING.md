@@ -54,10 +54,14 @@ The one command that matters:
 make check
 ```
 
-It mirrors the `test` CI workflow exactly — gofmt, the generated-docs
+It runs the Go gate of the `ci` workflow — gofmt, the generated-docs
 drift check, `go vet`, golangci-lint at CI's pinned version, build,
-`go test -race`, and govulncheck at CI's pinned version — plus the
-plugin-skills drift guard. A green `make check` is a green push.
+`go test -race`, govulncheck at CI's pinned version, and the gitleaks
+scan of the whole history — plus the plugin-skills drift guard. CI also
+runs the whitespace, end-of-file, large-file and merge-conflict
+pre-commit hooks and, on a pull request, the PR-title check; the macOS
+legs run only on pushes to `main`. A green `make check` on committed
+work is a green push.
 go.mod names the exact Go patch release and the Makefile exports it as
 `GOTOOLCHAIN` for every target, so `make check` compiles, lints and
 scans with the same toolchain CI installs even when the `go` on PATH is
@@ -163,7 +167,7 @@ If you added a TUI keybinding, also confirm:
 - The binding is documented in [`internal/tui/keymap.go`](internal/tui/keymap.go).
 - It lands in [`DocsKeymap`](internal/tui/keymap.go) so both the in-TUI
   overlay (`?`) and `wyk help --markdown` pick it up.
-- The new mode (if any) is listed in `chromeExtra`'s switch (`internal/tui/model.go`)
+- The new mode (if any) is listed in `chromeExtra`'s switch (`internal/tui/model_view.go`)
   so the body-height budget stays accurate.
 
 If you added a write action, also confirm:

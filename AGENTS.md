@@ -32,7 +32,17 @@ Two rules that are easy to miss:
 
 Every credential an agent uses (API keys, tokens, DSNs, OAuth secrets, webhook URLs) lives in **1Password**; local `.env` files, CI secrets, and server env files are derived copies, never the source of truth. Tracked files carry env var **names** and `op://<vault>/<item>/<field>` references only. Load secrets at run time with `op run --env-file=op.env -- <cmd>` or `op read`; never print, echo, or paste a value. The Secrets section of `CLAUDE.md` holds this repo's credential inventory.
 
-The block below is bd's standard integration boilerplate.
+The block below is bd's standard integration boilerplate. bd rewrites
+it, so this repo's differences are stated here, and they win:
+
+- **Do not push on your own.** The block says work is not complete until
+  `git push` succeeds. In this repo every change lands as a squash-merged
+  pull request with CI green, and an agent pushes a branch only with the
+  owner's go-ahead for that push. Commit, run `make check`, then ask.
+- **Claim with `wyk claim <id>`**, not `bd update <id> --claim`. The
+  bd-create guard blocks the raw form, which would record the claim under
+  the owner's name with no expiry.
+- **File with `wyk create`**, not `bd create`.
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:7510c1e2 -->
 ## Beads Issue Tracker

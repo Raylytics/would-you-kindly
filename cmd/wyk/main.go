@@ -174,7 +174,7 @@ func main() {
 	dir := flag.String("C", "", "run as if bd had been started in this directory")
 	me := flag.String("me", "", "current user, used by the 'mine' preset (default: $WYK_AGENT_IDENTITY, then the Claude session's claude-<id>, then bd's actor: $BEADS_ACTOR / git user.name / $USER)")
 	probe := flag.Bool("probe", false, "non-TTY: print the human-flagged issues and exit (useful in scripts/CI)")
-	startupPreset := flag.String("preset", "", "launch into a specific preset (all, ready, human, mine, blocked)")
+	startupPreset := flag.String("preset", "", "launch into a specific preset (all, ready, human, mine, blocked, review)")
 	noColor := flag.Bool("no-color", false, "disable colored output (same as NO_COLOR / WYK_NO_COLOR)")
 	flag.Parse()
 	// Anything left positional is either a subcommand typo (`wyk inbx`)

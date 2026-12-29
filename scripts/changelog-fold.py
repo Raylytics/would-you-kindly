@@ -17,7 +17,7 @@ script, called by scripts/release.sh right after cliff:
      version and inserting the new "[X.Y.Z]:" line under it.
 
 Usage: changelog-fold.py CHANGELOG.md X.Y.Z
-Exit 2 with a message when the file has no "## [X.Y.Z]" section.
+Exit 1 with a message when the file has no "## [X.Y.Z]" section.
 """
 import re
 import sys
