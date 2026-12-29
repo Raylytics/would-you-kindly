@@ -256,3 +256,31 @@ func TestYank_FailureSurfacesError(t *testing.T) {
 		t.Errorf("status should include the underlying error; got %q", m.status)
 	}
 }
+
+// The status banner goes to the terminal, so a title carrying escape
+// bytes must not reach it raw; the clipboard still gets the title as
+// written (would-you-kindly-5wx5).
+func TestYank_StatusBannerIsSanitisedClipboardIsRaw(t *testing.T) {
+	title := "rotate \x1b[31mpassword\x1b[0m"
+	for _, key := range []rune{'Y', 'M'} {
+		src := &stubSource{issues: []beads.Issue{{ID: "a-1", Title: title}}}
+		m := applyFetched(New(src), src)
+
+		var copied string
+		orig := clipboardCopy
+		clipboardCopy = func(s string) error { copied = s; return nil }
+		t.Cleanup(func() { clipboardCopy = orig })
+
+		model, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{key}})
+		m = model.(Model)
+		if !strings.Contains(copied, title) {
+			t.Errorf("%c: clipboard payload %q should keep the raw title", key, copied)
+		}
+		if strings.ContainsRune(m.status, '\x1b') {
+			t.Errorf("%c: status %q carries an escape byte", key, m.status)
+		}
+		if !strings.Contains(m.status, "a-1") || !strings.Contains(m.status, "password") {
+			t.Errorf("%c: status %q should still name the row", key, m.status)
+		}
+	}
+}

@@ -492,6 +492,13 @@ func (m Model) handleBulkWriteResult(msg bulkWriteMsg) (tea.Model, tea.Cmd) {
 		for _, t := range msg.succeeded {
 			m.optimisticListUpdate("close", t)
 		}
+		// `u` undoes the most recent close. After a bulk close that is
+		// several rows, which undo does not cover, so drop the older
+		// single close rather than let `u` reopen it
+		// (would-you-kindly-5wx5).
+		if len(msg.succeeded) > 0 {
+			m.lastClosed = beads.Issue{}
+		}
 	}
 	var cmds []tea.Cmd
 	if event, targets := bulkHookTargets(msg.action, msg.succeeded); len(targets) > 0 {
@@ -848,7 +855,12 @@ func (m Model) handleWriteResult(msg writeMsg) (tea.Model, tea.Cmd) {
 		m.lastClosed = msg.issue
 	case "reopen":
 		m.setStatus("reopened " + msg.id)
-		m.lastClosed = beads.Issue{} // consumed
+		// Consumed only when the reopened issue IS the stored one:
+		// reopening some other issue from the detail view must not
+		// discard the pending undo (would-you-kindly-5wx5).
+		if issueKey(msg.issue) == issueKey(m.lastClosed) {
+			m.lastClosed = beads.Issue{}
+		}
 	case "defer":
 		m.setStatus("deferred " + msg.id)
 	case "assign":

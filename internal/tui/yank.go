@@ -7,6 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/raylytics/would-you-kindly/internal/clipboard"
+	"github.com/raylytics/would-you-kindly/internal/sanitize"
 )
 
 // This file holds the clipboard "yank" keystrokes (y / Y / * / M / _).
@@ -32,7 +33,7 @@ func (m Model) handleYank() (tea.Model, tea.Cmd) {
 		// No auto-clear on failure — the user needs to see why.
 		return m, nil
 	}
-	m.setStatus("copied " + id)
+	m.setStatus("copied " + sanitize.Inline(id))
 	return m, flashClearCmd(m.statusGen)
 }
 
@@ -54,7 +55,7 @@ func (m Model) handleYankRich() (tea.Model, tea.Cmd) {
 		m.setStatus("yank failed: " + err.Error())
 		return m, nil
 	}
-	m.setStatus("copied " + payload)
+	m.setStatus("copied " + sanitize.Inline(payload))
 	return m, flashClearCmd(m.statusGen)
 }
 
@@ -104,7 +105,7 @@ func (m Model) handleYankMarkdown() (tea.Model, tea.Cmd) {
 		m.setStatus("yank failed: " + err.Error())
 		return m, nil
 	}
-	m.setStatus("copied " + payload)
+	m.setStatus("copied " + sanitize.Inline(payload))
 	return m, flashClearCmd(m.statusGen)
 }
 
