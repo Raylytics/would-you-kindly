@@ -96,7 +96,9 @@ Work on your own git branch, and check work out before starting it:
 A claim is a LEASE owned by your agent identity — $WYK_AGENT_IDENTITY if
 you have a role name, else claude-<session id> (automatic, unique per
 session), else bd's actor — and it EXPIRES after claim_ttl (default 2h) unless
-renewed — the Stop hook renews on every turn. It is stored on the issue
+renewed — the Stop hook renews on every turn, for the identity in ITS
+environment: a name given with -identity or set for one command only is
+not renewed by it (wyk claim says so; renew that one by hand). It is stored on the issue
 as bd metadata wyk.lease.owner / .until / .branch alongside bd's own
 assignee + in_progress. Expiry is computed on read; nothing sweeps.
 
