@@ -125,6 +125,14 @@ func Of(i beads.Issue, now time.Time, ttl time.Duration) Lease {
 	default:
 		return Lease{State: None}
 	}
+	if staleStamp(i) {
+		// The stamp names someone other than bd's assignee: it was left
+		// by an earlier holder (close does not clear it) and the issue
+		// has since been taken with raw bd. Reading it would date the
+		// new holder's claim by the old holder's expiry and hand a live
+		// worker's issue to the next agent. Judge it as a bare claim.
+		i.Metadata = nil
+	}
 	l := Lease{
 		Owner:  firstNonEmpty(i.Metadata[KeyOwner], i.Assignee),
 		Branch: i.Metadata[KeyBranch],
@@ -155,6 +163,15 @@ func Of(i beads.Issue, now time.Time, ttl time.Duration) Lease {
 		l.State = Live
 	}
 	return l
+}
+
+// staleStamp reports whether i's wyk.lease.* stamp belongs to someone
+// other than its current assignee. Every wyk claim, renewal and
+// takeover sets the two together, so they differ only when raw bd
+// reassigned the issue after the stamp was written.
+func staleStamp(i beads.Issue) bool {
+	owner := i.Metadata[KeyOwner]
+	return owner != "" && i.Assignee != "" && owner != i.Assignee
 }
 
 // HeldByOther reports whether i carries a LIVE lease held by someone

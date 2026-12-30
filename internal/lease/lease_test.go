@@ -27,10 +27,29 @@ func TestOf_ExplicitStamp(t *testing.T) {
 	}
 }
 
-func TestOf_MetadataOwnerWinsOverAssignee(t *testing.T) {
-	// The actor chain can leave assignee as the git user while the
-	// identity went into the stamp; the stamp is authoritative.
-	i := beads.Issue{Status: "in_progress", Assignee: "jimbottle", Metadata: beads.Metadata{
+func TestOf_StampFromAnEarlierHolderIsIgnored(t *testing.T) {
+	// A's stamp survives a close and reopen; B then takes the issue
+	// with raw bd, which sets the assignee and leaves the stamp. The
+	// lease is B's bare claim, dated by B's activity, not A's lapsed
+	// expiry (which would let a third agent take over B's live work).
+	i := beads.Issue{Status: "in_progress", Assignee: "claude-b", UpdatedAt: now.Add(-time.Minute),
+		Metadata: beads.Metadata{KeyOwner: "claude-a", KeyUntil: stamp(now.Add(-time.Hour)), KeyBranch: "feat/a"}}
+	l := Of(i, now, time.Hour)
+	if l.Owner != "claude-b" || l.State != Live || !l.Implicit || l.Branch != "" {
+		t.Fatalf("lease=%+v, want claude-b's live implicit lease with no branch", l)
+	}
+	if !HeldByOther(i, "claude-c", now, time.Hour) {
+		t.Fatal("a third agent must see claude-b's claim as held")
+	}
+	// And a stamp still in the future does not make it A's.
+	i.Metadata[KeyUntil] = stamp(now.Add(time.Hour))
+	if got := Of(i, now, time.Hour).Owner; got != "claude-b" {
+		t.Fatalf("owner=%q, want claude-b", got)
+	}
+}
+
+func TestOf_StampWithNoAssigneeStillNamesItsOwner(t *testing.T) {
+	i := beads.Issue{Status: "in_progress", Metadata: beads.Metadata{
 		KeyOwner: "claude-a", KeyUntil: stamp(now.Add(time.Hour)),
 	}}
 	if got := Of(i, now, time.Hour).Owner; got != "claude-a" {

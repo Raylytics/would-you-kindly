@@ -107,6 +107,15 @@ assignee + in_progress. Expiry is computed on read; nothing sweeps.
     it; claiming leaves a note naming the previous holder).
   - Set WYK_AGENT_IDENTITY only for an agent with a role ('reviewer');
     plain agent sessions are told apart by their session ID already.
+  - SUBAGENTS share their parent session's ID, so a coordinator and the
+    subagents it starts are ONE identity: each is told an issue the
+    other holds is its own. Give every subagent that claims work its
+    own name (WYK_AGENT_IDENTITY=<role>-1 wyk claim <id>, the same name
+    on every wyk command it runs), and have it renew under that name
+    ('wyk claim -renew'): the Stop hook renews only the session's own
+    identity. 'wyk claim <id>' answering "renewed"
+    for an issue you never claimed means someone sharing your identity
+    already holds it: leave it.
   - A NEW session (including after /clear) is a new identity: your
     earlier claims show as another agent's until they lapse. Resume one
     now with 'wyk claim -force <id>', or set WYK_AGENT_IDENTITY for a
