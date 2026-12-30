@@ -58,7 +58,7 @@ have a defined role (`reviewer`, `release-bot`) and want a stable name.
 session id, so a coordinator and its subagents are one identity and
 each is told the other's claim is its own. When you start subagents
 that claim work, give each its own `WYK_AGENT_IDENTITY` and have it use
-that name on every wyk command, including `wyk claim -renew` (the Stop
+that name on everything it runs, including `wyk claim -renew` (the Stop
 hook renews only the session's own identity). If `wyk claim <id>` answers `renewed`
 for an issue you never claimed, someone sharing your identity holds it:
 leave it.
