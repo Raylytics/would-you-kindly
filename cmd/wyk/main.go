@@ -846,6 +846,20 @@ func validateDashC(dir string) error {
 	return nil
 }
 
+// resolveDashC makes a -C path absolute with symlinks resolved, the
+// form the registry stores. Falls back to the cleaner of what it can
+// compute; validateDashC has already shown the path exists.
+func resolveDashC(dir string) string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return dir
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real
+	}
+	return abs
+}
+
 // buildSource picks single-repo vs multi-repo wiring based on the
 // flags and the registry state:
 //
@@ -863,6 +877,10 @@ func buildSource(dir, me string) (tui.Source, []string, string, error) {
 		if err := validateDashC(dir); err != nil {
 			return nil, nil, "", err
 		}
+		// Resolve the path: the cache scope and the repo name are derived
+		// from it, and a raw `-C .` gave every repo the same scope (one
+		// repo's rows painted in another on warm start) and the name ".".
+		dir = resolveDashC(dir)
 		c := beads.NewClient()
 		c.Dir = dir
 		return &tui.BDSource{Client: c, Me: me, Name: filepath.Base(dir)}, []string{dir}, "", nil

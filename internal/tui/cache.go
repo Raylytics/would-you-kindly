@@ -39,10 +39,10 @@ const cacheMaxIssues = 5000
 // disk) while the live fetch runs in parallel — eliminating the
 // "loading…" beat for the user's most-frequent interaction.
 type Cache struct {
-	Version int           `json:"version"`
-	Preset  string        `json:"preset"`
-	SavedAt time.Time     `json:"saved_at"`
-	Issues  []beads.Issue `json:"issues"`
+	Version int          `json:"version"`
+	Preset  string       `json:"preset"`
+	SavedAt time.Time    `json:"saved_at"`
+	Issues  cachedIssues `json:"issues"`
 	// Scope fingerprints the source the rows came from (CacheScope of
 	// the repo paths). A snapshot is only seeded into a model built
 	// against the same scope — otherwise `wyk -C other`, a registry
@@ -67,8 +67,69 @@ type Cache struct {
 // AllSnapshot is the "all" superset sidecar of a Cache whose main
 // snapshot is for another preset.
 type AllSnapshot struct {
-	SavedAt time.Time     `json:"saved_at"`
-	Issues  []beads.Issue `json:"issues"`
+	SavedAt time.Time    `json:"saved_at"`
+	Issues  cachedIssues `json:"issues"`
+}
+
+// cachedIssues is a fetched issue list as the cache stores it. An
+// Issue's Repo, Branch and BlockedByHuman are stamped by wyk after a
+// fetch and are not part of bd's JSON (json:"-"), so a plain marshal
+// drops them: warm-start rows then had no repo, and in multi-repo mode
+// every write or Enter on one failed with "has no Repo set" until the
+// live fetch landed. They are written beside bd's fields under wyk_*
+// keys and put back on load. A cache written before this has no such
+// keys and loads as it always did.
+type cachedIssues []beads.Issue
+
+type cachedStamp struct {
+	Repo           string `json:"wyk_repo,omitempty"`
+	Branch         string `json:"wyk_branch,omitempty"`
+	BlockedByHuman bool   `json:"wyk_blocked_by_human,omitempty"`
+}
+
+func (c cachedIssues) MarshalJSON() ([]byte, error) {
+	out := make([]json.RawMessage, len(c))
+	for n, i := range c {
+		b, err := json.Marshal(i)
+		if err != nil {
+			return nil, err
+		}
+		st := cachedStamp{Repo: i.Repo, Branch: i.Branch, BlockedByHuman: i.BlockedByHuman}
+		if st != (cachedStamp{}) {
+			extra, err := json.Marshal(st)
+			if err != nil {
+				return nil, err
+			}
+			// Splice the stamp's keys into the issue object.
+			if len(b) <= 2 {
+				b = extra
+			} else {
+				b = append(append(b[:len(b)-1:len(b)-1], ','), extra[1:]...)
+			}
+		}
+		out[n] = b
+	}
+	return json.Marshal(out)
+}
+
+func (c *cachedIssues) UnmarshalJSON(b []byte) error {
+	var raw []json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	out := make(cachedIssues, len(raw))
+	for n, r := range raw {
+		if err := json.Unmarshal(r, &out[n]); err != nil {
+			return err
+		}
+		var st cachedStamp
+		if err := json.Unmarshal(r, &st); err != nil {
+			return err
+		}
+		out[n].Repo, out[n].Branch, out[n].BlockedByHuman = st.Repo, st.Branch, st.BlockedByHuman
+	}
+	*c = out
+	return nil
 }
 
 // AllSnapshot returns the freshest "all" rows the cache carries and
