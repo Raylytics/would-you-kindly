@@ -114,6 +114,15 @@ type Lease struct {
 // on an issue someone reopened with raw bd does not keep it held. Only
 // in_progress and hooked issues can carry a lease at all.
 func Of(i beads.Issue, now time.Time, ttl time.Duration) Lease {
+	if staleStamp(i) {
+		// The stamp names someone other than bd's assignee: it was left
+		// by an earlier holder (close does not clear it) and the issue
+		// has since been taken with raw bd, or hooked by another agent.
+		// Reading it would name the old holder, and date a new bare
+		// claim by the old expiry, handing a live worker's issue to the
+		// next agent. Judge the issue by its assignee alone.
+		i.Metadata = nil
+	}
 	switch i.Status {
 	case "hooked":
 		// bd's own in-flight marker for hook-driven agents: a holder we
@@ -124,14 +133,6 @@ func Of(i beads.Issue, now time.Time, ttl time.Duration) Lease {
 	case "in_progress":
 	default:
 		return Lease{State: None}
-	}
-	if staleStamp(i) {
-		// The stamp names someone other than bd's assignee: it was left
-		// by an earlier holder (close does not clear it) and the issue
-		// has since been taken with raw bd. Reading it would date the
-		// new holder's claim by the old holder's expiry and hand a live
-		// worker's issue to the next agent. Judge it as a bare claim.
-		i.Metadata = nil
 	}
 	l := Lease{
 		Owner:  firstNonEmpty(i.Metadata[KeyOwner], i.Assignee),
