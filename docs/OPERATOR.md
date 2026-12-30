@@ -408,9 +408,15 @@ wyk claim -release would-you-kindly-1k2j
 ```
 
 Each Claude Code session claims as `claude-<session id>`, so concurrent
-agents are told apart with no setup. An agent with a defined role can
+sessions are told apart with no setup. An agent with a defined role can
 name itself instead with `WYK_AGENT_IDENTITY=reviewer`; outside any
 session, claims use bd's actor (git `user.name`).
+
+Subagents are not told apart: a subagent inherits its parent's session
+id, so a coordinator and the subagents it starts claim as one identity,
+and a second one claiming the same issue is told `renewed`, not
+refused. Give each subagent that claims work its own
+`WYK_AGENT_IDENTITY`.
 
 `wyk next` ranks the issues you already hold, then your inbox, then
 ready work and claims other agents abandoned. It never offers an issue

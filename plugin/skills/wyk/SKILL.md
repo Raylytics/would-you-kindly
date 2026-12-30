@@ -52,8 +52,16 @@ a claim is a lease that tells every other agent "mine, hands off".
 when another agent holds a live lease: pick something else. An expired
 lease is claimable; claiming it takes it over and leaves a note. Use `-force` only when you know the holder is gone.
 Your identity defaults to `claude-<session id>`, unique per session, so
-concurrent agents never collide. Set `WYK_AGENT_IDENTITY` only if you
+concurrent sessions never collide. Set `WYK_AGENT_IDENTITY` only if you
 have a defined role (`reviewer`, `release-bot`) and want a stable name.
+**Subagents are the exception:** a subagent inherits its parent's
+session id, so a coordinator and its subagents are one identity and
+each is told the other's claim is its own. When you start subagents
+that claim work, give each its own `WYK_AGENT_IDENTITY` and have it use
+that name on every wyk command, including `wyk claim -renew` (the Stop
+hook renews only the session's own identity). If `wyk claim <id>` answers `renewed`
+for an issue you never claimed, someone sharing your identity holds it:
+leave it.
 A new session (including after `/clear`) is a new identity, so claims
 you made earlier show as another agent's until they lapse; resume one
 with `wyk claim -force <id>`.
