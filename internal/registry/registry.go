@@ -16,6 +16,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"time"
 )
 
 // CurrentVersion is the JSON file's schema version. Future bumps
@@ -26,8 +28,10 @@ const CurrentVersion = 1
 // Repo is one registered bd workspace.
 type Repo struct {
 	// Name is the short label the TUI shows in the Repo column.
-	// Derived from filepath.Base(Path) at registration time so the
-	// user can override it later by editing repos.json by hand.
+	// Derived from filepath.Base(Path) at registration time (with the
+	// parent directory in front when that name is taken; see
+	// uniqueName) so the user can override it later by editing
+	// repos.json by hand. Names must be unique: lookups route on them.
 	Name string `json:"name"`
 
 	// Path is the absolute path to the repo root (the directory
@@ -138,8 +142,9 @@ func (r *Registry) Save(path string) error {
 // an absolute, cleaned form before lookup, so adding "." then the
 // absolute path doesn't create two entries. Add is idempotent — a
 // second call with the same path returns nil and does not duplicate.
-// The Name is derived from filepath.Base unless the entry already
-// existed (in which case the previous Name is preserved).
+// The Name is derived from filepath.Base, made unique against the
+// existing entries (uniqueName), unless the entry already existed (in
+// which case the previous Name is preserved).
 func (r *Registry) Add(path string) error {
 	abs, err := normalizePath(path)
 	if err != nil {
@@ -151,11 +156,110 @@ func (r *Registry) Add(path string) error {
 		}
 	}
 	r.Repos = append(r.Repos, Repo{
-		Name: filepath.Base(abs),
+		Name: r.uniqueName(abs),
 		Path: abs,
 	})
 	return nil
 }
+
+// uniqueName is the registry name for a new entry at abs: its directory
+// name, unless another entry already uses that. Names route TUI writes,
+// claims and hooks, and those lookups disagreed on which of two same-
+// named entries they meant (first match here, last match there), so a
+// close on a row from one workspace could go to the other's bd. A taken
+// name gets its parent directory in front ("b-api" for ~/b/api), then a
+// number if that is taken too.
+func (r *Registry) uniqueName(abs string) string {
+	taken := func(n string) bool {
+		for _, repo := range r.Repos {
+			if repo.Name == n {
+				return true
+			}
+		}
+		return false
+	}
+	base := filepath.Base(abs)
+	if !taken(base) {
+		return base
+	}
+	name := base
+	if parent := filepath.Base(filepath.Dir(abs)); parent != "" && parent != "." && parent != string(filepath.Separator) {
+		name = parent + "-" + base
+	}
+	if !taken(name) {
+		return name
+	}
+	for n := 2; ; n++ {
+		if c := fmt.Sprintf("%s-%d", name, n); !taken(c) {
+			return c
+		}
+	}
+}
+
+// DuplicateNames returns each name more than one entry carries, sorted.
+// Registries written before Add disambiguated names can hold them.
+func (r *Registry) DuplicateNames() []string {
+	seen := map[string]int{}
+	for _, repo := range r.Repos {
+		seen[repo.Name]++
+	}
+	var dups []string
+	for n, c := range seen {
+		if c > 1 {
+			dups = append(dups, n)
+		}
+	}
+	sort.Strings(dups)
+	return dups
+}
+
+// Update loads the registry at path, applies edit, and saves it, holding
+// a lock file for the whole read-modify-write. Save alone is atomic per
+// write but two processes that each load, add their own entry and save
+// lose one of the entries; agents making their first write in two
+// workspaces at once did exactly that. edit returns false to skip the
+// save (nothing changed). A lock older than staleLock is taken over: its
+// holder died between creating and removing it.
+func Update(path string, edit func(*Registry) (changed bool, err error)) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("mkdir %s: %w", filepath.Dir(path), err)
+	}
+	lock := path + ".lock"
+	deadline := time.Now().Add(lockWait)
+	for {
+		f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			_ = f.Close()
+			break
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("lock %s: %w", lock, err)
+		}
+		if fi, serr := os.Stat(lock); serr == nil && time.Since(fi.ModTime()) > staleLock {
+			_ = os.Remove(lock)
+			continue
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("lock %s: still held after %s", lock, lockWait)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	defer func() { _ = os.Remove(lock) }()
+	reg, err := Load(path)
+	if err != nil {
+		return err
+	}
+	changed, err := edit(reg)
+	if err != nil || !changed {
+		return err
+	}
+	return reg.Save(path)
+}
+
+const (
+	lockWait  = 3 * time.Second
+	staleLock = 30 * time.Second
+)
 
 // Remove unregisters the repo at the given path. Returns true if an
 // entry was removed, false if none matched. Path normalisation

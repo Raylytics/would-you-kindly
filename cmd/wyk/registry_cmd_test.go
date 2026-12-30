@@ -429,3 +429,19 @@ func TestRegistryAdd_ExtraPositionalIsNamed(t *testing.T) {
 		t.Errorf("-- then a missing path: exit %d, stderr %q; want 1 and the stat error", code, stderr)
 	}
 }
+
+// A registry written before Add disambiguated names can hold two
+// entries with one name; doctor says so (would-you-kindly-idv6).
+func TestCheckRegistry_WarnsOnDuplicateNames(t *testing.T) {
+	withTempRegistry(t, []registry.Repo{{Name: "api", Path: "/a/api"}, {Name: "api", Path: "/b/api"}})
+	checks, _ := checkRegistry()
+	found := false
+	for _, c := range checks {
+		if c.status == statusWarn && strings.Contains(c.detail, "named api") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no duplicate-name warning in %+v", checks)
+	}
+}

@@ -89,6 +89,13 @@ func hookRepo(ctx context.Context, client hookIssueClient, dir string) hooks.Rep
 	if main, wt, ok := mainWorkspace(path); ok {
 		path = main
 		r = hooks.Repo{Name: filepath.Base(main), Path: main, WorktreePath: wt}
+	} else if root, ok := findBeadsRoot(path); ok {
+		// From a subdirectory, name the workspace, not the subdirectory.
+		// After the worktree check, in workspaceRoot's order: a linked
+		// worktree with no .beads/ of its own can sit under some OTHER
+		// workspace's directory, and walking up first would name that one.
+		path = root
+		r = hooks.Repo{Name: filepath.Base(root), Path: root}
 	}
 	if regPath, err := registry.DefaultPath(); err == nil {
 		if reg, err := registry.Load(regPath); err == nil {
