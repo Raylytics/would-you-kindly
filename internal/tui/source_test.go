@@ -1712,3 +1712,30 @@ func TestMultiBDSource_ListDepsRoutesByBDPrefix(t *testing.T) {
 		t.Fatalf("deps = %+v, want the one dep stamped with the registry name", deps)
 	}
 }
+
+// Two workspaces with the same bd prefix (one project checked out and
+// registered twice) make a bare id ambiguous: the lookup refuses rather
+// than guess, and a dep row is stamped with the workspace that listed it.
+func TestMultiBDSource_SharedPrefixIsAmbiguousNotFirstMatch(t *testing.T) {
+	a := &fakeRepoSource{}
+	b := &fakeRepoSource{deps: map[string][]beads.Issue{"wyk-1": {{ID: "wyk-2", Title: "dep"}}}}
+	type sub = struct {
+		name   string
+		branch string
+		src    *fakeRepoSource
+	}
+	m := newMultiForTest(t, sub{"checkout-a", "main", a}, sub{"checkout-b", "main", b})
+	for i := range m.subs {
+		m.subs[i].prefixFn = func(context.Context) string { return "wyk" }
+	}
+	if _, ok := m.subForID(context.Background(), "wyk-1"); ok {
+		t.Fatal("an id two workspaces claim equally must not resolve to the first")
+	}
+	if _, err := m.ListDeps(context.Background(), "wyk-1"); err == nil {
+		t.Fatal("ListDeps on an ambiguous id should refuse")
+	}
+	got := m.stampRepos(context.Background(), []beads.Issue{{ID: "wyk-2"}}, "checkout-b")
+	if got[0].Repo != "checkout-b" {
+		t.Fatalf("repo = %q, want the workspace that listed the row", got[0].Repo)
+	}
+}

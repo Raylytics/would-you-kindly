@@ -1517,9 +1517,15 @@ func (m *MultiBDSource) ListDependents(ctx context.Context, id string) ([]beads.
 // memoised probe the fetch path already ran), else its registry name. A
 // workspace's prefix is often not its directory name, and matching on
 // the name alone left every issue there with no dependency sections.
+//
+// Two subs claiming the id at the same length (two checkouts of one
+// project, registered twice, share a prefix) is ambiguous and reports
+// ok == false: guessing could show one workspace's dependencies under
+// the other and send a later write on such a row to the wrong bd.
 func (m *MultiBDSource) subForID(ctx context.Context, id string) (sub subRepo, ok bool) {
 	var best subRepo
 	var bestLen = -1
+	tied := false
 	for _, s := range m.subs {
 		token := s.name
 		if s.prefixFn != nil {
@@ -1527,12 +1533,17 @@ func (m *MultiBDSource) subForID(ctx context.Context, id string) (sub subRepo, o
 				token = p
 			}
 		}
-		if strings.HasPrefix(id, token+"-") && len(token) > bestLen {
-			best = s
-			bestLen = len(token)
+		if !strings.HasPrefix(id, token+"-") {
+			continue
+		}
+		switch {
+		case len(token) > bestLen:
+			best, bestLen, tied = s, len(token), false
+		case len(token) == bestLen:
+			tied = true
 		}
 	}
-	if bestLen < 0 {
+	if bestLen < 0 || tied {
 		return subRepo{}, false
 	}
 	return best, true

@@ -175,3 +175,21 @@ func TestHookRepo_SubdirectoryNamesTheWorkspace(t *testing.T) {
 		t.Fatalf("repo = %+v, want the workspace %s", r, main)
 	}
 }
+
+// A linked worktree with no .beads/ of its own, sitting under a
+// DIFFERENT bd workspace's directory, belongs to its main checkout, not
+// to the workspace it happens to be inside.
+func TestHookRepo_WorktreeUnderAnotherWorkspaceNamesItsMainCheckout(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	main := mkWorkspace(t)
+	other := mkWorkspace(t)
+	wt := filepath.Join(other, "trees", "x")
+	if err := os.MkdirAll(wt, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stubWorktreeInfo(t, filepath.Join(main, ".git", "worktrees", "x"), filepath.Join(main, ".git"), wt, nil)
+	r := hookRepo(context.Background(), nil, wt)
+	if r.Path != main || r.WorktreePath != wt {
+		t.Fatalf("repo = %+v, want main checkout %s with worktree %s", r, main, wt)
+	}
+}
