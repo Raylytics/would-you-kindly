@@ -32,6 +32,9 @@ type fakeClaimClient struct {
 	// reReadErr, when set, fails every Show after the first write.
 	reReadErr error
 	wrote     bool
+	// assignErr fails SetAssignee; assignLands applies it anyway.
+	assignErr   error
+	assignLands bool
 }
 
 func (f *fakeClaimClient) Show(context.Context, string) (beads.Issue, error) {
@@ -85,7 +88,10 @@ func (f *fakeClaimClient) Release(_ context.Context, _, actor string, keys []str
 }
 func (f *fakeClaimClient) SetAssignee(_ context.Context, _ string, who string) error {
 	f.calls = append(f.calls, "assign:"+who)
-	return nil
+	if f.assignErr == nil || f.assignLands {
+		f.issue.Assignee = who
+	}
+	return f.assignErr
 }
 func (f *fakeClaimClient) Note(_ context.Context, _ string, text string) error {
 	f.calls = append(f.calls, "note")
@@ -916,5 +922,44 @@ func TestClaimIssue_ShortTTLDoesNotExpireAnotherHoldersImplicitLease(t *testing.
 	out, err := claimIssue(context.Background(), f, "x-1", o)
 	if err != nil || !out.Until.Equal(claimNow.Add(10*time.Minute)) {
 		t.Fatalf("out=%+v err=%v, want a 10m lease", out, err)
+	}
+}
+
+// The assignee clear before claiming an open, assigned issue is a write
+// like the others: if bd only timed out and the clear committed, the
+// claim goes on instead of leaving the issue open with nobody on it.
+func TestClaimIssue_TimedOutAssigneeClearThatLandedStillClaims(t *testing.T) {
+	f := &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "open", Assignee: "agent"},
+		assignErr: errBDUpdateTimeout, assignLands: true}
+	out, err := claimIssue(context.Background(), f, "x-1", baseOpts())
+	if err != nil {
+		t.Fatalf("err = %v, want the claim to go on: the clear landed", err)
+	}
+	if out.Action != actionClaimed || !out.BDTimedOut || !strings.Contains(strings.Join(f.calls, " "), "claim:claude-a") {
+		t.Fatalf("out = %+v calls=%v, want claimed by claude-a with bd_timed_out", out, f.calls)
+	}
+}
+
+func TestClaimIssue_TimedOutAssigneeClearThatDidNotLandSaysRetryIsSafe(t *testing.T) {
+	f := &fakeClaimClient{issue: beads.Issue{ID: "x-1", Status: "open", Assignee: "agent"}, assignErr: errBDUpdateTimeout}
+	_, err := claimIssue(context.Background(), f, "x-1", baseOpts())
+	if err == nil || !strings.Contains(err.Error(), "retry is safe") || f.issue.Assignee != "agent" {
+		t.Fatalf("err = %v assignee=%q, want the retry-is-safe error and the assignee untouched", err, f.issue.Assignee)
+	}
+}
+
+func TestRenewalCaveat(t *testing.T) {
+	session := "113d5d9b-7072-49d9-98cf-5b3374e2d390"
+	if got := renewalCaveat(sessionIdentity(session), session); got != "" {
+		t.Fatalf("a claim under the session identity needs no caveat, got %q", got)
+	}
+	if got := renewalCaveat("reviewer", ""); got != "" {
+		t.Fatalf("outside a session there is no Stop hook to warn about, got %q", got)
+	}
+	got := renewalCaveat("reviewer", session)
+	for _, want := range []string{"reviewer", sessionIdentity(session), "WYK_AGENT_IDENTITY=reviewer wyk claim -renew"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("caveat %q is missing %q", got, want)
+		}
 	}
 }

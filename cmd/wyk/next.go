@@ -335,6 +335,11 @@ func runNext(args []string) int {
 		if res.Claimed != nil && !*asJSON {
 			printClaimOutcome(out, false, false)
 		}
+		if res.Claimed != nil && (out.Action == actionClaimed || out.Action == actionTookOver) {
+			if note := renewalCaveat(me, os.Getenv(sessionEnvVar)); note != "" {
+				fmt.Fprintln(os.Stderr, "wyk next: note:", note)
+			}
+		}
 	}
 	if *limit >= 0 && *limit < len(rows) {
 		rows = rows[:*limit]

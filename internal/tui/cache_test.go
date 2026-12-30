@@ -203,3 +203,43 @@ func TestCache_AllSidecar(t *testing.T) {
 		t.Errorf("sidecar should be capped at %d; got %d", cacheMaxIssues, len(all))
 	}
 }
+
+// Repo, Branch and BlockedByHuman are stamped by wyk, not bd, and are
+// json:"-" on Issue. The cache must carry them or warm-start rows in
+// multi-repo mode cannot be written to or opened (would-you-kindly-fwer).
+func TestCache_RoundTripKeepsWykStampedFields(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "last-fetch.json")
+	in := []beads.Issue{
+		{ID: "a-1", Title: "one", Status: "open", Repo: "alpha", Branch: "feat/x", BlockedByHuman: true},
+		{ID: "b-1", Title: "two", Status: "open"},
+	}
+	c := Cache{Preset: "human", Issues: in, Scope: "s", All: &AllSnapshot{SavedAt: time.Now(), Issues: in}}
+	if err := SaveCache(path, c); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadCache(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, rows := range map[string][]beads.Issue{"issues": got.Issues, "all": got.All.Issues} {
+		if len(rows) != 2 || rows[0].Repo != "alpha" || rows[0].Branch != "feat/x" || !rows[0].BlockedByHuman || rows[0].Title != "one" {
+			t.Fatalf("%s: row 0 = %+v, want the stamped fields back", name, rows)
+		}
+		if rows[1].Repo != "" || rows[1].BlockedByHuman || rows[1].ID != "b-1" {
+			t.Fatalf("%s: row 1 = %+v, want an unstamped row unchanged", name, rows[1])
+		}
+	}
+}
+
+// A cache written before the wyk_* keys existed still loads.
+func TestCache_LoadsIssuesWithoutStampKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "last-fetch.json")
+	old := `{"version":1,"preset":"all","saved_at":"` + time.Now().UTC().Format(time.RFC3339) + `","issues":[{"id":"a-1","title":"one","status":"open"}]}`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadCache(path)
+	if err != nil || len(got.Issues) != 1 || got.Issues[0].ID != "a-1" || got.Issues[0].Repo != "" {
+		t.Fatalf("got %+v err=%v, want the one unstamped row", got.Issues, err)
+	}
+}
