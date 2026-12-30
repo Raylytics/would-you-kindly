@@ -491,9 +491,15 @@ func claimUnleased(ctx context.Context, c claimClient, i beads.Issue, o claimOpt
 	prevAssignee := ""
 	if i.Assignee != "" && i.Assignee != o.me {
 		prevAssignee = i.Assignee
-		if err := c.SetAssignee(ctx, id, ""); err != nil {
+		// A clear that only timed out may have committed: returning then
+		// would leave the issue open with its assignee wiped and nobody
+		// claiming it. Re-read like every other lease write.
+		err := c.SetAssignee(ctx, id, "")
+		timedOut := err != nil
+		if err = confirmLanded(ctx, c, id, err, func(cur beads.Issue) bool { return cur.Assignee == "" }); err != nil {
 			return out, fmt.Errorf("%s is assigned to %s (not in progress); clearing the assignment to claim it failed: %w", id, sanitize.Inline(prevAssignee), err)
 		}
+		out.BDTimedOut = out.BDTimedOut || timedOut
 		// Did someone check it out between our read and our clear?
 		cur, err := c.Show(ctx, id)
 		if err != nil {
@@ -987,7 +993,28 @@ func runClaim(args []string) int {
 		fmt.Fprintln(os.Stderr, "wyk claim: bd timed out on the write, but a re-read shows it landed")
 	}
 	printClaimOutcome(out, *asJSON, *compact)
+	if out.Action == actionClaimed || out.Action == actionTookOver {
+		if note := renewalCaveat(me, os.Getenv(sessionEnvVar)); note != "" {
+			fmt.Fprintln(os.Stderr, "wyk claim: note:", note)
+		}
+	}
 	return 0
+}
+
+// renewalCaveat is the warning for a claim made inside a Claude session
+// under a name other than the session's own. The Stop hook resolves its
+// identity from ITS environment, so a name given with -identity, or with
+// $WYK_AGENT_IDENTITY set for one command only, is one it never renews:
+// the lease lapses after a TTL with nothing said. Empty when the claim
+// is under the session identity or outside any session.
+func renewalCaveat(me, session string) string {
+	sid := sessionIdentity(session)
+	if sid == "" || me == "" || me == sid {
+		return ""
+	}
+	me = sanitize.Inline(me)
+	return fmt.Sprintf("claimed as %s, not this session's own identity (%s). The Stop hook renews it only if %s=%s is set in the session's environment; otherwise keep it alive with `%s=%s wyk claim -renew`.",
+		me, sid, identityEnvVar, me, identityEnvVar, me)
 }
 
 // printClaimOutcome renders the result line (or JSON) for a single-issue
