@@ -106,6 +106,7 @@ func (m Model) detailCloseOrReopen() (tea.Model, tea.Cmd) {
 		mu := m.mutator()
 		// Optimistically flip the local copy so the badge/footer
 		// reflect the reopen before the (list-only) refetch lands.
+		m.detailRollback = i
 		m.detailIssue.Status = "open"
 		m.detailVP.SetContent(m.renderDetailBody(m.detailIssue))
 		return m, runWriteWithIssue("reopen", i, func(ctx context.Context) error {

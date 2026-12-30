@@ -1326,11 +1326,25 @@ func TestCheckHandoffHook(t *testing.T) {
 			t.Errorf("got %s %q, want FAIL quoting the script's stderr", c.status, c.detail)
 		}
 	})
-	t.Run("timeout names the config key", func(t *testing.T) {
+	t.Run("timeout under a short configured limit names the config key", func(t *testing.T) {
 		r := &stubHookRunner{err: hooks.ErrTimedOut}
-		c := checkHandoffHook(&hooks.Dispatcher{Config: hooks.Config{Command: "sh -c sleep"}, Runner: r.run})
+		c := checkHandoffHook(&hooks.Dispatcher{Config: hooks.Config{Command: "sh -c sleep", Timeout: 2 * time.Second}, Runner: r.run})
 		if c.status != statusFail || !strings.Contains(c.detail, "timeout_seconds") {
 			t.Errorf("got %s %q, want FAIL mentioning timeout_seconds", c.status, c.detail)
+		}
+	})
+	t.Run("timeout with the config equal to doctor's cap still names the config key", func(t *testing.T) {
+		r := &stubHookRunner{err: hooks.ErrTimedOut}
+		c := checkHandoffHook(&hooks.Dispatcher{Config: hooks.Config{Command: "sh -c sleep", Timeout: doctorHookPingTimeout}, Runner: r.run})
+		if c.status != statusFail || !strings.Contains(c.detail, "timeout_seconds") {
+			t.Errorf("got %s %q, want FAIL mentioning timeout_seconds", c.status, c.detail)
+		}
+	})
+	t.Run("timeout at doctor's own cap does not advise raising the config", func(t *testing.T) {
+		r := &stubHookRunner{err: hooks.ErrTimedOut}
+		c := checkHandoffHook(&hooks.Dispatcher{Config: hooks.Config{Command: "sh -c sleep"}, Runner: r.run})
+		if c.status != statusFail || strings.Contains(c.detail, "timeout_seconds") || !strings.Contains(c.detail, "limit doctor puts on a ping") {
+			t.Errorf("got %s %q, want FAIL that names doctor's cap and not the config key", c.status, c.detail)
 		}
 	})
 }

@@ -75,3 +75,10 @@ func TestListView_StatusBannerIsSanitised(t *testing.T) {
 		t.Fatalf("status banner text missing: %q", out)
 	}
 }
+
+func TestAbbrevType_SlicesByRune(t *testing.T) {
+	got := abbrevType("ééééé")
+	if got != "éééé" {
+		t.Fatalf("abbrevType = %q, want four whole runes", got)
+	}
+}
