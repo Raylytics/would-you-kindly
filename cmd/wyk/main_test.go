@@ -642,3 +642,25 @@ func TestPrintTopLevelUsage_ListsEveryDispatchedSubcommand(t *testing.T) {
 		}
 	}
 }
+
+// `-C .` must resolve to the real path: the warm-start cache scope and
+// the repo name come from it, and a raw "." gave every repo the same
+// scope (would-you-kindly-fwer).
+func TestBuildSource_DashCDotResolvesToTheRealPath(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, ".beads"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	src, paths, _, err := buildSource(".", "me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := filepath.EvalSymlinks(dir)
+	if len(paths) != 1 || paths[0] != want {
+		t.Fatalf("paths = %v, want [%s]", paths, want)
+	}
+	if bs, ok := src.(*tui.BDSource); !ok || bs.Name != filepath.Base(want) || bs.Client.Dir != want {
+		t.Fatalf("source = %+v, want name %q and dir %q", src, filepath.Base(want), want)
+	}
+}
