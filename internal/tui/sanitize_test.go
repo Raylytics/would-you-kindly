@@ -51,3 +51,27 @@ func TestRender_NoEscapeSurvives(t *testing.T) {
 		t.Error("detail View leaked a raw ESC from a hostile description/notes/labels")
 	}
 }
+
+func TestSessionShort_StripsControlBytes(t *testing.T) {
+	i := beads.Issue{ID: "a-1", Labels: []string{"session:\x1b[2Jab\x07cd"}}
+	got := sessionShort(i)
+	if strings.ContainsAny(got, "\x1b\x07") {
+		t.Fatalf("sessionShort kept control bytes: %q", got)
+	}
+}
+
+func TestListView_StatusBannerIsSanitised(t *testing.T) {
+	src := &stubSource{issues: []beads.Issue{{ID: "a-1", Title: "t", Status: "open"}}}
+	m := New(src)
+	model, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	m = model.(Model)
+	m = applyFetched(m, src)
+	m.setStatus("close failed: bd said \x1b]0;owned\x07 \x1b[2J")
+	out := m.View()
+	if strings.Contains(out, "\x1b]0;owned") || strings.Contains(out, "\x1b[2J") || strings.Contains(out, "\x07") {
+		t.Fatalf("list view rendered raw control bytes from the status banner: %q", out)
+	}
+	if !strings.Contains(out, "close failed") {
+		t.Fatalf("status banner text missing: %q", out)
+	}
+}
