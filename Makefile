@@ -158,8 +158,8 @@ secrets:
 		echo "secrets: this is a shallow clone, so the scan would cover only the commits it has; fetch full history first (git fetch --unshallow, or fetch-depth: 0 in CI)"; exit 1; fi
 	@echo "==> gitleaks $(GITLEAKS_VERSION) (git history)"; go run github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION) git --redact --no-banner
 
-# The full local gate. Runs the same checks as the `test` job of the
-# `ci` workflow, in the same order, so a green `make check` means a green
+# The full local gate. Runs the Go gate of the `ci` workflow (the Go
+# checks of its pre-commit, test and build jobs), so a green `make check` means a green
 # push — the missing link that let a golangci-lint failure ship
 # unnoticed. Also runs the plugin-skills drift guard (a local check CI
 # doesn't yet run). CI additionally runs the generic pre-commit hooks
@@ -182,11 +182,11 @@ check:
 	@echo "==> go test -race"; go test -race -timeout 5m ./...
 	@$(MAKE) --no-print-directory vuln
 	@$(MAKE) --no-print-directory secrets
-	@echo "check: all local gates passed (mirrors the test job of the ci workflow)"
+	@echo "check: all local gates passed (mirrors the Go gate of the ci workflow)"
 
 help:
 	@echo "Targets:"
-	@echo "  check                run the full local gate (mirrors the test job of the ci workflow) — use before pushing"
+	@echo "  check                run the full local gate (mirrors the Go gate of the ci workflow) — use before pushing"
 	@echo "  lint                 golangci-lint run (CI-pinned version)"
 	@echo "  vuln                 govulncheck ./... (CI-pinned version; run by CI + make check)"
 	@echo "  secrets              gitleaks over the whole git history (pre-commit-pinned version; run by CI + make check)"
