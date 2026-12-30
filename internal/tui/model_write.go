@@ -824,14 +824,22 @@ func (m Model) handleWriteResult(msg writeMsg) (tea.Model, tea.Cmd) {
 		// failed, so the detail body can't contradict the error
 		// banner — a failed reopen would otherwise keep showing
 		// Status="open" and an "a: close" footer, and a failed note
-		// would leave a phantom entry in the body. The list path never
-		// touches detailIssue, so gating on modeDetail + a matching ID
-		// confines this to detail-initiated reopen/note. msg.issue is
+		// would leave a phantom entry in the body. Gated on the issue
+		// alone, not on modeDetail: in the split layout the pane keeps
+		// showing detailIssue after focus returns to the list, and a
+		// failure arriving then must still undo the edit. msg.issue is
 		// the pre-mutation snapshot threaded by runWriteWithIssue.
 		if (msg.action == "reopen" || msg.action == "note") &&
-			m.mode == modeDetail && msg.issue.ID != "" && msg.issue.ID == m.detailIssue.ID {
+			msg.issue.ID != "" && issueKey(msg.issue) == issueKey(m.detailIssue) {
 			m.detailIssue = msg.issue
 			m.detailVP.SetContent(m.renderDetailBody(m.detailIssue))
+		}
+		// A failed undo puts the issue back so `u` can be tried again.
+		if msg.action == "reopen" && m.undoPending.ID != "" && issueKey(msg.issue) == issueKey(m.undoPending) {
+			if m.lastClosed.ID == "" {
+				m.lastClosed = m.undoPending
+			}
+			m.undoPending = beads.Issue{}
 		}
 		// Create failure has no ID yet — render without the empty
 		// "id" slot to keep the message clean (no double-space).
@@ -968,6 +976,11 @@ func (m Model) handleUndo() (tea.Model, tea.Cmd) {
 		return m, flashClearCmd(m.statusGen)
 	}
 	target := m.lastClosed
+	// Taken off the undo slot while the reopen is in flight, so a second
+	// `u` before it answers says "nothing to undo" and does not send a
+	// second reopen (and a second handoff event). Restored on failure.
+	m.undoPending = target
+	m.lastClosed = beads.Issue{}
 	return m, runWriteWithIssue("reopen", target, func(ctx context.Context) error {
 		return mu.Reopen(ctx, target)
 	})

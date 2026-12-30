@@ -504,6 +504,9 @@ type Model struct {
 	dependentCache map[string][]beads.Issue
 	dependentErr   map[string]bool
 
+	// undoPending is the issue an in-flight `u` is reopening; see
+	// handleUndo.
+	undoPending beads.Issue
 	// showClosed mirrors the BDSource/MultiBDSource IncludeClosed
 	// flag so the chip strip + status bar can render it without
 	// reaching back through the Source. Toggled by C.

@@ -648,3 +648,43 @@ func TestUndo_ReopenOfAnotherIssueKeepsThePendingUndo(t *testing.T) {
 		t.Errorf("lastClosed = %q after reopening the stored issue, want it cleared", m.lastClosed.ID)
 	}
 }
+
+// A second `u` before the first reopen answers must not send a second
+// reopen; a failed undo puts the issue back so it can be retried
+// (would-you-kindly-zux1).
+func TestUndo_SecondPressWhileInFlightDoesNothing(t *testing.T) {
+	s := &stubMutator{stubSource: stubSource{issues: sampleIssues()}}
+	m := applyMutatorFetched(New(s), s)
+	m.lastClosed = m.visible[0]
+
+	model, first := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
+	m = model.(Model)
+	model, second := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
+	m = model.(Model)
+	if first == nil {
+		t.Fatal("the first u should dispatch a reopen")
+	}
+	if !strings.Contains(m.status, "nothing to undo") {
+		t.Fatalf("the second u should say nothing to undo; status=%q", m.status)
+	}
+	if second != nil {
+		if _, ok := second().(writeMsg); ok {
+			t.Fatal("the second u dispatched another write")
+		}
+	}
+}
+
+func TestUndo_FailedReopenCanBeRetried(t *testing.T) {
+	s := &stubMutator{stubSource: stubSource{issues: sampleIssues()}, reopenErr: errors.New("boom")}
+	m := applyMutatorFetched(New(s), s)
+	target := m.visible[0]
+	m.lastClosed = target
+
+	model, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
+	m = model.(Model)
+	model, _ = m.Update(cmd())
+	m = model.(Model)
+	if m.lastClosed.ID != target.ID {
+		t.Fatalf("a failed undo should restore lastClosed; got %q, status=%q", m.lastClosed.ID, m.status)
+	}
+}

@@ -434,6 +434,17 @@ func collectDoctorChecks() []check {
 // wins, so the check never allows more than a real event would.
 const doctorHookPingTimeout = 5 * time.Second
 
+// pingTimeoutAdvice words the hint after a ping that timed out. Raising
+// the configured timeout helps only when it was the limit; when doctor's
+// own cap was, saying so beats advice that cannot change the result.
+func pingTimeoutAdvice(waited, configured time.Duration) string {
+	if configured < doctorHookPingTimeout {
+		return fmt.Sprintf("waited %s; if the script is only slow, raise `wyk config set hooks.handoff.timeout_seconds <n>`", waited)
+	}
+	return fmt.Sprintf("waited %s, the limit doctor puts on a ping; real events get the configured %s, so a script that answers ping slower than %s fails this check but may still work",
+		waited, configured, doctorHookPingTimeout)
+}
+
 // checkHandoffHook reports on hooks.handoff (would-you-kindly-2pwr.7):
 // PASS when none is configured (handoffs stay in bd only); FAIL when
 // the command's program cannot be found or is not executable, said
@@ -487,7 +498,7 @@ func checkHandoffHook(d *hooks.Dispatcher) check {
 	if err != nil {
 		detail := fmt.Sprintf("%s did not answer ping: %v", cmd, sanitize.Inline(err.Error()))
 		if errors.Is(err, hooks.ErrTimedOut) {
-			detail += fmt.Sprintf(" (waited %s; if the script is only slow, raise `wyk config set hooks.handoff.timeout_seconds <n>`)", timeout)
+			detail += " (" + pingTimeoutAdvice(timeout, d.Config.EffectiveTimeout()) + ")"
 		}
 		return check{name: name, status: statusFail, detail: detail}
 	}
