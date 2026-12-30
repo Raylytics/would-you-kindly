@@ -103,20 +103,28 @@ func realMaybeAutoRegister(cmdName, dir string, w io.Writer) {
 		fmt.Fprintf(w, "%s: could not resolve the repo registry to auto-register %s: %v\n", cmdName, root, err)
 		return
 	}
-	reg, err := registry.Load(regPath)
+	// Cheap unlocked look first: the common case is "already there".
+	if reg, err := registry.Load(regPath); err == nil && reg.Has(root) {
+		return
+	}
+	// Then load, add and save under the registry's lock, so two agents
+	// registering two workspaces at once do not drop one of them.
+	added := false
+	err = registry.Update(regPath, func(reg *registry.Registry) (bool, error) {
+		if reg.Has(root) {
+			return false, nil
+		}
+		if err := reg.Add(root); err != nil {
+			return false, err
+		}
+		added = true
+		return true, nil
+	})
 	if err != nil {
-		fmt.Fprintf(w, "%s: could not read %s to auto-register %s: %v\n", cmdName, regPath, root, err)
+		fmt.Fprintf(w, "%s: could not auto-register %s in %s: %v\n", cmdName, root, regPath, err)
 		return
 	}
-	if reg.Has(root) {
-		return
-	}
-	if err := reg.Add(root); err != nil {
-		fmt.Fprintf(w, "%s: could not auto-register %s: %v\n", cmdName, root, err)
-		return
-	}
-	if err := reg.Save(regPath); err != nil {
-		fmt.Fprintf(w, "%s: could not save %s to auto-register %s: %v\n", cmdName, regPath, root, err)
+	if !added {
 		return
 	}
 	fmt.Fprintf(w, "%s: registered %s in %s\n", cmdName, root, regPath)

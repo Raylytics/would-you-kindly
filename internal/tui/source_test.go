@@ -1693,3 +1693,22 @@ func TestIsHumanRow_IncludesMyClaims(t *testing.T) {
 		t.Error("the human label is always a human row")
 	}
 }
+
+// A workspace's bd prefix is often not its registry name; dependency
+// lookups must route on the prefix (would-you-kindly-idv6).
+func TestMultiBDSource_ListDepsRoutesByBDPrefix(t *testing.T) {
+	a := &fakeRepoSource{deps: map[string][]beads.Issue{"wyk-1": {{ID: "wyk-2", Title: "dep"}}}}
+	m := newMultiForTest(t, struct {
+		name   string
+		branch string
+		src    *fakeRepoSource
+	}{"would-you-kindly", "main", a})
+	m.subs[0].prefixFn = func(context.Context) string { return "wyk" }
+	deps, err := m.ListDeps(context.Background(), "wyk-1")
+	if err != nil {
+		t.Fatalf("ListDeps: %v", err)
+	}
+	if len(deps) != 1 || deps[0].Repo != "would-you-kindly" {
+		t.Fatalf("deps = %+v, want the one dep stamped with the registry name", deps)
+	}
+}

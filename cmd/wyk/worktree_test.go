@@ -160,3 +160,18 @@ func TestWorktreeWithOwnBeads_PayloadAndRegistryAgree(t *testing.T) {
 		t.Fatalf("hookRepo = %+v, want Path %s (what auto-register registers) and no worktree_path", r, root)
 	}
 }
+
+// From a subdirectory of the workspace the hook payload names the
+// workspace, not the subdirectory (would-you-kindly-idv6).
+func TestHookRepo_SubdirectoryNamesTheWorkspace(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	main := mkWorkspace(t)
+	stubWorktreeInfo(t, filepath.Join(main, ".git"), filepath.Join(main, ".git"), main, nil)
+	sub := filepath.Join(main, "cmd", "deep")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if r := hookRepo(context.Background(), nil, sub); r.Path != main || r.Name != filepath.Base(main) {
+		t.Fatalf("repo = %+v, want the workspace %s", r, main)
+	}
+}

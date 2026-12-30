@@ -85,6 +85,10 @@ func hookRepo(ctx context.Context, client hookIssueClient, dir string) hooks.Rep
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
+	// From a subdirectory, name the workspace, not the subdirectory.
+	if root, ok := findBeadsRoot(path); ok {
+		path = root
+	}
 	r := hooks.Repo{Name: filepath.Base(path), Path: path}
 	if main, wt, ok := mainWorkspace(path); ok {
 		path = main

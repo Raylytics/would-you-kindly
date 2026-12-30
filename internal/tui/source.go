@@ -1479,7 +1479,7 @@ func (m *MultiBDSource) Detail(ctx context.Context, i beads.Issue) (beads.Issue,
 // silently mis-route. Returned rows get Repo stamped so the detail
 // view can drill into them (Detail/Mutator route on Repo).
 func (m *MultiBDSource) ListDeps(ctx context.Context, id string) ([]beads.Issue, error) {
-	sub, ok := m.subForID(id)
+	sub, ok := m.subForID(ctx, id)
 	if !ok {
 		return nil, fmt.Errorf("no registered workspace claims issue %q", id)
 	}
@@ -1487,7 +1487,7 @@ func (m *MultiBDSource) ListDeps(ctx context.Context, id string) ([]beads.Issue,
 	if err != nil {
 		return nil, err
 	}
-	return m.stampRepos(deps, sub.name), nil
+	return m.stampRepos(ctx, deps, sub.name), nil
 }
 
 // ListDependents routes a `bd dep list --direction=up` to the
@@ -1496,7 +1496,7 @@ func (m *MultiBDSource) ListDeps(ctx context.Context, id string) ([]beads.Issue,
 // an ID no registered sub claims returns an error rather than
 // silently mis-routing, so a caller can degrade.
 func (m *MultiBDSource) ListDependents(ctx context.Context, id string) ([]beads.Issue, error) {
-	sub, ok := m.subForID(id)
+	sub, ok := m.subForID(ctx, id)
 	if !ok {
 		return nil, fmt.Errorf("no registered workspace claims issue %q", id)
 	}
@@ -1504,7 +1504,7 @@ func (m *MultiBDSource) ListDependents(ctx context.Context, id string) ([]beads.
 	if err != nil {
 		return nil, err
 	}
-	return m.stampRepos(dependents, sub.name), nil
+	return m.stampRepos(ctx, dependents, sub.name), nil
 }
 
 // subForID returns the sub whose name is the longest registered
@@ -1512,13 +1512,24 @@ func (m *MultiBDSource) ListDependents(ctx context.Context, id string) ([]beads.
 // false means no registered sub claims the ID. Mirrors the longest-
 // prefix-match rule in FetchWithSubErrors so a nested-prefix
 // registry (foo and foo-bar) routes to the more specific repo.
-func (m *MultiBDSource) subForID(id string) (sub subRepo, ok bool) {
+//
+// A sub's token is its bd-reported issue prefix when that is known (the
+// memoised probe the fetch path already ran), else its registry name. A
+// workspace's prefix is often not its directory name, and matching on
+// the name alone left every issue there with no dependency sections.
+func (m *MultiBDSource) subForID(ctx context.Context, id string) (sub subRepo, ok bool) {
 	var best subRepo
 	var bestLen = -1
 	for _, s := range m.subs {
-		if strings.HasPrefix(id, s.name+"-") && len(s.name) > bestLen {
+		token := s.name
+		if s.prefixFn != nil {
+			if p := s.prefixFn(ctx); p != "" {
+				token = p
+			}
+		}
+		if strings.HasPrefix(id, token+"-") && len(token) > bestLen {
 			best = s
-			bestLen = len(s.name)
+			bestLen = len(token)
 		}
 	}
 	if bestLen < 0 {
@@ -1537,13 +1548,13 @@ func (m *MultiBDSource) subForID(id string) (sub subRepo, ok bool) {
 // mutating in place would silently impose a caller-owns-the-slice
 // contract on DepLister implementations, corrupting any future
 // cached implementation's rows across queries.
-func (m *MultiBDSource) stampRepos(issues []beads.Issue, fallback string) []beads.Issue {
+func (m *MultiBDSource) stampRepos(ctx context.Context, issues []beads.Issue, fallback string) []beads.Issue {
 	out := append([]beads.Issue(nil), issues...)
 	for i := range out {
 		if out[i].Repo != "" {
 			continue
 		}
-		if sub, ok := m.subForID(out[i].ID); ok {
+		if sub, ok := m.subForID(ctx, out[i].ID); ok {
 			out[i].Repo = sub.name
 		} else {
 			out[i].Repo = fallback

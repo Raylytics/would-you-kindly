@@ -930,11 +930,23 @@ func checkRegistry() ([]check, []registry.Repo) {
 			detail: fmt.Sprintf("no repos registered in %s — run `wyk init` in any project to start tracking it", regPath),
 		}}, nil
 	}
-	return []check{{
+	out := []check{{
 		name:   "wyk registry",
 		status: statusPass,
 		detail: fmt.Sprintf("%s — %d repo(s) registered", regPath, len(reg.Repos)),
-	}}, reg.Repos
+	}}
+	if dups := reg.DuplicateNames(); len(dups) > 0 {
+		for i := range dups {
+			dups[i] = sanitize.Inline(dups[i])
+		}
+		out = append(out, check{
+			name:   "wyk registry names are unique",
+			status: statusWarn,
+			detail: fmt.Sprintf("more than one registered repo is named %s; the TUI routes writes, claims and hooks by name, so an action on a row from one can reach the other. Give one a different \"name\" in %s",
+				strings.Join(dups, ", "), regPath),
+		})
+	}
+	return out, reg.Repos
 }
 
 // checkCwdRegistered reports whether the bd workspace the user is

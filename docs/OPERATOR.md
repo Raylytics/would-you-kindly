@@ -102,7 +102,7 @@ workspace isn't visible to wyk.
 ## Managing the registry
 
 ```bash
-wyk registry add [path]       # register a workspace (default: cwd)
+wyk registry add [path]       # register a workspace (default: cwd); named after its directory, or parent-directory when that name is taken
 wyk registry list             # human-readable list (-json for structured)
 wyk registry remove <name>    # drop one entry by display name
 wyk registry prune            # drop entries whose path or .git is gone

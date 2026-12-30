@@ -2,9 +2,11 @@ package registry
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -258,5 +260,70 @@ func TestHasAndAdd_MatchHandEditedSymlinkedEntry(t *testing.T) {
 	}
 	if removed, _ := r.Remove(real); !removed || len(r.Repos) != 0 {
 		t.Fatalf("Remove(real) should drop the symlinked entry; removed=%v left=%d", removed, len(r.Repos))
+	}
+}
+
+// Two workspaces with the same directory name must not share a registry
+// name: lookups by name route TUI writes, claims and hooks
+// (would-you-kindly-idv6).
+func TestAdd_SameDirectoryNameGetsADistinctName(t *testing.T) {
+	root := t.TempDir()
+	var r Registry
+	for _, p := range []string{"a/api", "b/api", "c/b-api", "d/b/api"} {
+		dir := filepath.Join(root, p)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Add(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := []string{r.Repos[0].Name, r.Repos[1].Name, r.Repos[2].Name, r.Repos[3].Name}
+	want := []string{"api", "b-api", "c-b-api", "b-api-2"}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("names = %v, want %v", got, want)
+		}
+	}
+	if d := r.DuplicateNames(); len(d) != 0 {
+		t.Fatalf("DuplicateNames = %v, want none", d)
+	}
+	r.Repos = append(r.Repos, Repo{Name: "api", Path: "/elsewhere/api"})
+	if d := r.DuplicateNames(); len(d) != 1 || d[0] != "api" {
+		t.Fatalf("DuplicateNames = %v, want [api]", d)
+	}
+}
+
+// Concurrent first registrations must all survive: load-add-save
+// without a lock drops entries.
+func TestUpdate_ConcurrentAddsAllLand(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "cfg", "repos.json")
+	const n = 12
+	var wg sync.WaitGroup
+	errs := make([]error, n)
+	for i := 0; i < n; i++ {
+		dir := filepath.Join(root, fmt.Sprintf("ws%d", i))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		wg.Add(1)
+		go func(i int, dir string) {
+			defer wg.Done()
+			errs[i] = Update(path, func(r *Registry) (bool, error) { return true, r.Add(dir) })
+		}(i, dir)
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	reg, err := Load(path)
+	if err != nil || len(reg.Repos) != n {
+		t.Fatalf("registry holds %d repos (err=%v), want %d", len(reg.Repos), err, n)
+	}
+	if _, err := os.Stat(path + ".lock"); !os.IsNotExist(err) {
+		t.Fatalf("lock file left behind: %v", err)
 	}
 }
