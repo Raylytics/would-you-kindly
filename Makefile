@@ -159,7 +159,8 @@ secrets:
 	@echo "==> gitleaks $(GITLEAKS_VERSION) (git history)"; go run github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION) git --redact --no-banner
 
 # The full local gate. Runs the Go gate of the `ci` workflow (the Go
-# checks of its pre-commit, test and build jobs), so a green `make check` means a green
+# checks of its pre-commit, test-os and build-os jobs, which the
+# required `test` and `build` checks report), so a green `make check` means a green
 # push — the missing link that let a golangci-lint failure ship
 # unnoticed. Also runs the plugin-skills drift guard (a local check CI
 # doesn't yet run). CI additionally runs the generic pre-commit hooks

@@ -1160,8 +1160,12 @@ func (m *MultiBDSource) FetchWithSubErrors(ctx context.Context, p filter.Preset)
 				branches[i] = sub.branchFn(ctx)
 				// Cache the fresh result so the next refresh can skip this
 				// repo's bd call until its .beads/ changes (only when the
-				// mtime is known — never cache on an unknown stat).
-				if statOK {
+				// mtime is known — never cache on an unknown stat). Not
+				// after a cancel either: the WAITING-ON-HUMAN scan returns
+				// early without an error when its context ends, and caching
+				// that would show those rows as AGENT until the entry aged
+				// out.
+				if statOK && ctx.Err() == nil {
 					m.cachePut(sub.name, p, mtime, issues)
 				}
 			}

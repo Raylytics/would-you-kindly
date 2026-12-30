@@ -648,3 +648,95 @@ func TestUndo_ReopenOfAnotherIssueKeepsThePendingUndo(t *testing.T) {
 		t.Errorf("lastClosed = %q after reopening the stored issue, want it cleared", m.lastClosed.ID)
 	}
 }
+
+// A second `u` before the first reopen answers must not send a second
+// reopen; a failed undo puts the issue back so it can be retried
+// (would-you-kindly-zux1).
+func TestUndo_SecondPressWhileInFlightDoesNothing(t *testing.T) {
+	s := &stubMutator{stubSource: stubSource{issues: sampleIssues()}}
+	m := applyMutatorFetched(New(s), s)
+	m.lastClosed = m.visible[0]
+
+	model, first := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
+	m = model.(Model)
+	model, second := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
+	m = model.(Model)
+	if first == nil {
+		t.Fatal("the first u should dispatch a reopen")
+	}
+	if !strings.Contains(m.status, "nothing to undo") {
+		t.Fatalf("the second u should say nothing to undo; status=%q", m.status)
+	}
+	if second != nil {
+		if _, ok := second().(writeMsg); ok {
+			t.Fatal("the second u dispatched another write")
+		}
+	}
+}
+
+func TestUndo_FailedReopenCanBeRetried(t *testing.T) {
+	s := &stubMutator{stubSource: stubSource{issues: sampleIssues()}, reopenErr: errors.New("boom")}
+	m := applyMutatorFetched(New(s), s)
+	target := m.visible[0]
+	m.lastClosed = target
+
+	model, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
+	m = model.(Model)
+	model, _ = m.Update(cmd())
+	m = model.(Model)
+	if m.lastClosed.ID != target.ID {
+		t.Fatalf("a failed undo should restore lastClosed; got %q, status=%q", m.lastClosed.ID, m.status)
+	}
+}
+
+// A failed write that started from the list made no optimistic edit to
+// the detail pane, so it must not overwrite the pane's enriched issue
+// with the slim list row (roborev 9598).
+func TestWriteFailure_FromTheListLeavesTheDetailPaneAlone(t *testing.T) {
+	s := &stubMutator{stubSource: stubSource{issues: sampleIssues()}}
+	m := applyMutatorFetched(New(s), s)
+	row := m.visible[0]
+	m.detailIssue = row
+	m.detailIssue.Notes = "enriched notes"
+	model, _ := m.Update(writeMsg{action: "note", id: row.ID, issue: row, err: errors.New("boom")})
+	m = model.(Model)
+	if m.detailIssue.Notes != "enriched notes" {
+		t.Fatalf("the pane lost its notes: %q", m.detailIssue.Notes)
+	}
+}
+
+// An optimistic detail edit is rolled back on failure even when focus
+// is no longer on the detail view (split layout).
+func TestWriteFailure_RollsBackAnOptimisticDetailEditOutsideDetailMode(t *testing.T) {
+	s := &stubMutator{stubSource: stubSource{issues: sampleIssues()}}
+	m := applyMutatorFetched(New(s), s)
+	before := m.visible[0]
+	before.Notes = "before"
+	m.detailRollback = before
+	m.detailIssue = before
+	m.detailIssue.Notes = "before\n\nphantom"
+	m.mode = modeList
+	model, _ := m.Update(writeMsg{action: "note", id: before.ID, issue: before, err: errors.New("boom")})
+	m = model.(Model)
+	if m.detailIssue.Notes != "before" || m.detailRollback.ID != "" {
+		t.Fatalf("notes=%q rollback=%q, want the edit undone and the snapshot cleared", m.detailIssue.Notes, m.detailRollback.ID)
+	}
+}
+
+// After a successful undo, a later failed reopen of the same issue must
+// not put it back in the undo slot (roborev 9598).
+func TestUndo_SuccessClearsThePendingUndo(t *testing.T) {
+	s := &stubMutator{stubSource: stubSource{issues: sampleIssues()}}
+	m := applyMutatorFetched(New(s), s)
+	target := m.visible[0]
+	m.lastClosed = target
+	model, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
+	m = model.(Model)
+	model, _ = m.Update(cmd())
+	m = model.(Model)
+	model, _ = m.Update(writeMsg{action: "reopen", id: target.ID, issue: target, err: errors.New("boom")})
+	m = model.(Model)
+	if m.lastClosed.ID != "" {
+		t.Fatalf("a reopen that was not the undo restored lastClosed=%q", m.lastClosed.ID)
+	}
+}

@@ -200,3 +200,18 @@ func TestLease_JSONCarriesStateByName(t *testing.T) {
 		t.Fatalf("json=%s err=%v", b, err)
 	}
 }
+
+// A hooked issue with a stamp left by an earlier holder belongs to the
+// agent that hooked it, not to the name on the stamp (roborev 9590).
+func TestOf_HookedIgnoresAStampFromAnEarlierHolder(t *testing.T) {
+	i := beads.Issue{Status: "hooked", Assignee: "x", Metadata: beads.Metadata{
+		KeyOwner: "claude-a", KeyUntil: stamp(now.Add(time.Hour)), KeyBranch: "feat/a",
+	}}
+	l := Of(i, now, time.Hour)
+	if l.Owner != "x" || l.Branch != "" || l.State != Live {
+		t.Fatalf("lease=%+v, want x's live lease with no branch", l)
+	}
+	if !HeldByOther(i, "claude-a", now, time.Hour) {
+		t.Fatal("the earlier holder must see the hooked issue as held by someone else")
+	}
+}

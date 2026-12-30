@@ -1256,10 +1256,12 @@ var leaseNow = time.Now
 // 4 chars natively (task, bug, epic); the longer ones are truncated
 // to the same width so column alignment holds.
 func abbrevType(t string) string {
-	if len(t) <= colType {
+	// By rune: a custom type name can hold multi-byte characters.
+	r := []rune(t)
+	if len(r) <= colType {
 		return t
 	}
-	return t[:colType]
+	return string(r[:colType])
 }
 
 // statusCell is the text the Status column shows for a row: its bd
