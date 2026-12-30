@@ -511,7 +511,9 @@ func (m Model) listBottomChrome() string {
 	// status banner (transient write feedback) above the status bar
 	if m.status != "" {
 		b.WriteString("\n")
-		b.WriteString(statusBannerStyle.Render(m.status))
+		// Sanitised here, as the detail view does: a write-failure
+		// banner carries bd's error text, which can echo control bytes.
+		b.WriteString(statusBannerStyle.Render(sanitizeInline(m.status)))
 	}
 
 	// update nudge: read from the updater cache at startup, shown
@@ -681,7 +683,9 @@ const sessionLabelPrefix = "session:"
 func sessionShort(i beads.Issue) string {
 	for _, l := range i.Labels {
 		if v, ok := strings.CutPrefix(l, sessionLabelPrefix); ok {
-			v = strings.TrimSpace(v)
+			// A label is free text any writer to the workspace can set;
+			// strip control bytes before it reaches the terminal.
+			v = strings.TrimSpace(sanitizeInline(v))
 			// Plain leading-rune slice (no ellipsis): a session prefix is
 			// an opaque hash, so "abcdef01" reads better than "abcde01…".
 			r := []rune(v)
