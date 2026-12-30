@@ -410,6 +410,7 @@ func (m Model) updateNote(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// detail issue, so without this the new note wouldn't appear
 		// until the user re-opened the row.
 		if fromDetail && m.detailIssue.ID == target.ID {
+			m.detailRollback = m.detailIssue
 			if strings.TrimSpace(m.detailIssue.Notes) == "" {
 				m.detailIssue.Notes = text
 			} else {
@@ -824,15 +825,20 @@ func (m Model) handleWriteResult(msg writeMsg) (tea.Model, tea.Cmd) {
 		// failed, so the detail body can't contradict the error
 		// banner — a failed reopen would otherwise keep showing
 		// Status="open" and an "a: close" footer, and a failed note
-		// would leave a phantom entry in the body. Gated on the issue
-		// alone, not on modeDetail: in the split layout the pane keeps
-		// showing detailIssue after focus returns to the list, and a
-		// failure arriving then must still undo the edit. msg.issue is
-		// the pre-mutation snapshot threaded by runWriteWithIssue.
-		if (msg.action == "reopen" || msg.action == "note") &&
-			msg.issue.ID != "" && issueKey(msg.issue) == issueKey(m.detailIssue) {
-			m.detailIssue = msg.issue
-			m.detailVP.SetContent(m.renderDetailBody(m.detailIssue))
+		// would leave a phantom entry in the body. Gated on
+		// detailRollback, the snapshot the optimistic edit saved, not on
+		// modeDetail: in the split layout the pane keeps showing
+		// detailIssue after focus returns to the list, and a failure
+		// arriving then must still undo the edit. A write started from
+		// the list made no such edit and saved nothing, so it leaves the
+		// pane (and its enriched notes and comments) alone.
+		if (msg.action == "reopen" || msg.action == "note") && m.detailRollback.ID != "" &&
+			issueKey(msg.issue) == issueKey(m.detailRollback) {
+			if issueKey(m.detailIssue) == issueKey(m.detailRollback) {
+				m.detailIssue = m.detailRollback
+				m.detailVP.SetContent(m.renderDetailBody(m.detailIssue))
+			}
+			m.detailRollback = beads.Issue{}
 		}
 		// A failed undo puts the issue back so `u` can be tried again.
 		if msg.action == "reopen" && m.undoPending.ID != "" && issueKey(msg.issue) == issueKey(m.undoPending) {
@@ -854,6 +860,10 @@ func (m Model) handleWriteResult(msg writeMsg) (tea.Model, tea.Cmd) {
 		// complaint.
 		return m, nil
 	}
+	if (msg.action == "reopen" || msg.action == "note") && issueKey(msg.issue) == issueKey(m.detailRollback) {
+		// The optimistic edit is now real; nothing to roll back.
+		m.detailRollback = beads.Issue{}
+	}
 	switch msg.action {
 	case "close":
 		m.setStatus("closed " + msg.id)
@@ -868,6 +878,10 @@ func (m Model) handleWriteResult(msg writeMsg) (tea.Model, tea.Cmd) {
 		// discard the pending undo (would-you-kindly-5wx5).
 		if issueKey(msg.issue) == issueKey(m.lastClosed) {
 			m.lastClosed = beads.Issue{}
+		}
+		// The in-flight undo answered; only its FAILURE restores the slot.
+		if issueKey(msg.issue) == issueKey(m.undoPending) {
+			m.undoPending = beads.Issue{}
 		}
 	case "defer":
 		m.setStatus("deferred " + msg.id)

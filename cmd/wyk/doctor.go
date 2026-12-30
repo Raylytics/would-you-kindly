@@ -438,7 +438,7 @@ const doctorHookPingTimeout = 5 * time.Second
 // the configured timeout helps only when it was the limit; when doctor's
 // own cap was, saying so beats advice that cannot change the result.
 func pingTimeoutAdvice(waited, configured time.Duration) string {
-	if configured < doctorHookPingTimeout {
+	if configured <= doctorHookPingTimeout {
 		return fmt.Sprintf("waited %s; if the script is only slow, raise `wyk config set hooks.handoff.timeout_seconds <n>`", waited)
 	}
 	return fmt.Sprintf("waited %s, the limit doctor puts on a ping; real events get the configured %s, so a script that answers ping slower than %s fails this check but may still work",

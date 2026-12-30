@@ -504,6 +504,10 @@ type Model struct {
 	dependentCache map[string][]beads.Issue
 	dependentErr   map[string]bool
 
+	// detailRollback is detailIssue as it was before an optimistic
+	// detail-view edit (a reopen or a note) whose write is in flight;
+	// a failure restores it. Empty when no such edit is pending.
+	detailRollback beads.Issue
 	// undoPending is the issue an in-flight `u` is reopening; see
 	// handleUndo.
 	undoPending beads.Issue
