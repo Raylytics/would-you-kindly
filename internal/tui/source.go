@@ -1475,17 +1475,24 @@ func (m *MultiBDSource) Detail(ctx context.Context, i beads.Issue) (beads.Issue,
 // resolved by longest-prefix match on the registered sub names
 // (the same rule FetchWithSubErrors uses to guard against foreign
 // rows). Satisfies DepLister so the TUI's topological deps-sort can
-// resolve edges across the union. Unlike the Mutator/Detailer
-// methods, ListDeps takes a bare ID — the deps sort works off
-// Issue.ID, and threading the full Repo would just duplicate the
-// prefix routing the IDs already encode. An ID that no registered
-// sub claims returns an error so a caller can degrade rather than
-// silently mis-route. Returned rows get Repo stamped so the detail
+// resolve edges across the union. ListDeps takes a bare ID; a caller
+// that knows the row's workspace uses ListDepsIn. An ID that no
+// registered sub claims, or that two claim equally, returns an error
+// so a caller can degrade rather than silently mis-route. Returned
+// rows get Repo stamped so the detail
 // view can drill into them (Detail/Mutator route on Repo).
 func (m *MultiBDSource) ListDeps(ctx context.Context, id string) ([]beads.Issue, error) {
-	sub, ok := m.subForID(ctx, id)
-	if !ok {
-		return nil, fmt.Errorf("no registered workspace claims issue %q", id)
+	return m.ListDepsIn(ctx, "", id)
+}
+
+// ListDepsIn is ListDeps for a row whose workspace is known: it asks
+// the sub named repo, which is the only way to reach the right bd when
+// two registered checkouts share a prefix. An empty repo routes by ID;
+// a repo that is not registered is an error, never a guess.
+func (m *MultiBDSource) ListDepsIn(ctx context.Context, repo, id string) ([]beads.Issue, error) {
+	sub, err := m.subForRow(ctx, repo, id)
+	if err != nil {
+		return nil, err
 	}
 	deps, err := sub.src.ListDeps(ctx, id)
 	if err != nil {
@@ -1500,15 +1507,39 @@ func (m *MultiBDSource) ListDeps(ctx context.Context, id string) ([]beads.Issue,
 // an ID no registered sub claims returns an error rather than
 // silently mis-routing, so a caller can degrade.
 func (m *MultiBDSource) ListDependents(ctx context.Context, id string) ([]beads.Issue, error) {
-	sub, ok := m.subForID(ctx, id)
-	if !ok {
-		return nil, fmt.Errorf("no registered workspace claims issue %q", id)
+	return m.ListDependentsIn(ctx, "", id)
+}
+
+// ListDependentsIn is ListDependents for a row whose workspace is
+// known; see ListDepsIn.
+func (m *MultiBDSource) ListDependentsIn(ctx context.Context, repo, id string) ([]beads.Issue, error) {
+	sub, err := m.subForRow(ctx, repo, id)
+	if err != nil {
+		return nil, err
 	}
 	dependents, err := sub.src.ListDependents(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	return m.stampRepos(ctx, dependents, sub.name), nil
+}
+
+// subForRow picks the sub for a dependency lookup: the one named repo
+// when the row carries one, else the one subForID picks from the ID.
+func (m *MultiBDSource) subForRow(ctx context.Context, repo, id string) (subRepo, error) {
+	if repo == "" {
+		sub, ok := m.subForID(ctx, id)
+		if !ok {
+			return subRepo{}, fmt.Errorf("no registered workspace claims issue %q", id)
+		}
+		return sub, nil
+	}
+	for _, s := range m.subs {
+		if s.name == repo {
+			return s, nil
+		}
+	}
+	return subRepo{}, fmt.Errorf("issue %q claims repo %q which is not in the registry", id, repo)
 }
 
 // subForID returns the sub whose name is the longest registered

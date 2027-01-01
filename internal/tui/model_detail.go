@@ -203,8 +203,8 @@ func (m *Model) ensureDetailLinkVisible(selLine int) {
 
 // detailEnrichCmd dispatches the same enrichment the list-open path
 // runs for target: Detail() (full body/notes) plus dep-resolution.
-// Cross-repo targets route by ID prefix through the Detailer /
-// DepLister. Used by both drill-in (openDetailLink) and back (pop) so
+// Cross-repo targets route by their stamped Repo through the Detailer
+// and the dependency lookup. Used by both drill-in (openDetailLink) and back (pop) so
 // the restored issue is always re-enriched — covering the race where a
 // SLIM parent got pushed because Enter fired before its detailMsg
 // landed.
@@ -217,7 +217,7 @@ func (m Model) detailEnrichCmd(target beads.Issue) tea.Cmd {
 			return detailMsg{id: t.ID, issue: full, err: err}
 		})
 	}
-	if c := m.resolveDetailDeps(target.ID); c != nil {
+	if c := m.resolveDetailDeps(target); c != nil {
 		cmds = append(cmds, c)
 	}
 	return tea.Batch(cmds...)
@@ -227,7 +227,7 @@ func (m Model) detailEnrichCmd(target beads.Issue) tea.Cmd {
 // pushes the current (enriched) issue onto detailStack so Back returns
 // here, swaps detailIssue to the link, and dispatches Detail +
 // dep-resolution for it (dep-list rows carry a stamped Repo, which the
-// Detailer routes on; the DepLister routes by ID prefix). With no
+// Detailer and the dependency lookup both route on). With no
 // valid selection it falls back to
 // backing out one level, so Enter still means "back" when no link is
 // highlighted.
@@ -361,20 +361,21 @@ func (m Model) maybeResolveDeps() tea.Cmd {
 	// Collect the IDs we still need. Snapshot from m.visible so the
 	// scope matches what's on screen; skip anything already cached
 	// or already known to fail.
-	var want []string
+	var want []beads.Issue
 	seen := make(map[string]bool, len(m.visible))
 	for _, i := range m.visible {
-		if seen[i.ID] {
+		k := depKey(i)
+		if seen[k] {
 			continue
 		}
-		seen[i.ID] = true
-		if _, ok := m.depCache[i.ID]; ok {
+		seen[k] = true
+		if _, ok := m.depCache[k]; ok {
 			continue
 		}
-		if m.depErr[i.ID] {
+		if m.depErr[k] {
 			continue
 		}
-		want = append(want, i.ID)
+		want = append(want, i)
 	}
 	if len(want) == 0 {
 		return nil
@@ -389,21 +390,21 @@ func (m Model) maybeResolveDeps() tea.Cmd {
 		var mu sync.Mutex
 		deps := make(map[string][]beads.Issue, len(want))
 		var failed []string
-		for _, id := range want {
+		for _, i := range want {
 			wg.Add(1)
-			go func(id string) {
+			go func(i beads.Issue) {
 				defer wg.Done()
 				sem <- struct{}{}
 				defer func() { <-sem }()
-				d, err := dl.ListDeps(context.Background(), id)
+				d, err := listDepsOf(context.Background(), dl, i)
 				mu.Lock()
 				defer mu.Unlock()
 				if err != nil {
-					failed = append(failed, id)
+					failed = append(failed, depKey(i))
 					return
 				}
-				deps[id] = d
-			}(id)
+				deps[depKey(i)] = d
+			}(i)
 		}
 		wg.Wait()
 		return depsResolvedMsg{deps: deps, failed: failed}
@@ -442,14 +443,16 @@ func (m *Model) refreshDepCachesFromList() {
 	if len(m.depCache) == 0 && len(m.dependentCache) == 0 {
 		return
 	}
+	// Keyed like the caches: a cached row and a list row are the same
+	// issue only when workspace and ID both match.
 	byID := make(map[string]beads.Issue, len(m.all))
 	for _, iss := range m.all {
-		byID[iss.ID] = iss
+		byID[depKey(iss)] = iss
 	}
 	for _, lists := range []map[string][]beads.Issue{m.depCache, m.dependentCache} {
 		for _, rows := range lists {
 			for i := range rows {
-				if live, ok := byID[rows[i].ID]; ok {
+				if live, ok := byID[depKey(rows[i])]; ok {
 					rows[i].Status = live.Status
 					rows[i].Title = live.Title
 				}
@@ -463,7 +466,7 @@ func (m *Model) refreshDepCachesFromList() {
 // its cached dependents — matching the render order in detailBody. The
 // detailLinkIdx cursor and Enter-to-open both index into this slice.
 func (m Model) detailLinks() []beads.Issue {
-	id := m.detailIssue.ID
+	id := depKey(m.detailIssue)
 	links := make([]beads.Issue, 0, len(m.depCache[id])+len(m.dependentCache[id]))
 	links = append(links, m.depCache[id]...)
 	links = append(links, m.dependentCache[id]...)
@@ -482,7 +485,7 @@ func (m Model) renderDetailBody(i beads.Issue) string {
 // the highlighted link row (-1 if none) — used by cycleDetailLink to
 // scroll the selection into view structurally.
 func (m Model) renderDetailBodyWithLine(i beads.Issue) (string, int) {
-	id := i.ID
+	id := depKey(i)
 	return detailBody(
 		i, m.detailVP.Width,
 		m.depCache[id], m.dependentCache[id],
@@ -491,10 +494,11 @@ func (m Model) renderDetailBodyWithLine(i beads.Issue) (string, int) {
 	)
 }
 
-func (m Model) resolveDetailDeps(id string) tea.Cmd {
-	if m.depLister == nil || id == "" {
+func (m Model) resolveDetailDeps(i beads.Issue) tea.Cmd {
+	if m.depLister == nil || i.ID == "" {
 		return nil
 	}
+	id := depKey(i)
 	_, depsCached := m.depCache[id]
 	needDeps := !depsCached && !m.depErr[id]
 	_, dependentsCached := m.dependentCache[id]
@@ -506,14 +510,14 @@ func (m Model) resolveDetailDeps(id string) tea.Cmd {
 	return func() tea.Msg {
 		var msg depsResolvedMsg
 		if needDeps {
-			if d, err := dl.ListDeps(context.Background(), id); err != nil {
+			if d, err := listDepsOf(context.Background(), dl, i); err != nil {
 				msg.failed = []string{id}
 			} else {
 				msg.deps = map[string][]beads.Issue{id: d}
 			}
 		}
 		if needDependents {
-			if d, err := dl.ListDependents(context.Background(), id); err != nil {
+			if d, err := listDependentsOf(context.Background(), dl, i); err != nil {
 				msg.dependentsFailed = []string{id}
 			} else {
 				msg.dependents = map[string][]beads.Issue{id: d}
