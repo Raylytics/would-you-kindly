@@ -1773,3 +1773,16 @@ func TestMultiBDSource_SharedPrefixRoutesByTheRowsWorkspace(t *testing.T) {
 		t.Fatal("a workspace that is not registered must be refused, not guessed")
 	}
 }
+
+// A single workspace opened by name stamps its dependency rows like its
+// list rows; an unnamed source (a sub of MultiBDSource) leaves them.
+func TestBDSource_StampNameOnDependencyRows(t *testing.T) {
+	rows := (&BDSource{Name: "ws"}).stampName([]beads.Issue{{ID: "a-1"}, {ID: "b-1", Repo: "other"}})
+	if rows[0].Repo != "ws" || rows[1].Repo != "other" {
+		t.Errorf("rows = %+v, want a-1 stamped ws and b-1 left as other", rows)
+	}
+	rows = (&BDSource{}).stampName([]beads.Issue{{ID: "a-1"}})
+	if rows[0].Repo != "" {
+		t.Errorf("unnamed source stamped Repo %q", rows[0].Repo)
+	}
+}

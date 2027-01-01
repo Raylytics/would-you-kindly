@@ -445,7 +445,11 @@ func (m *Model) refreshDepCachesFromList() {
 	}
 	// Keyed like the caches: a cached row and a list row are the same
 	// issue only when workspace and ID both match.
-	byID := make(map[string]beads.Issue, len(m.all))
+	// A cached row with no Repo is matched on its bare ID.
+	byID := make(map[string]beads.Issue, 2*len(m.all))
+	for _, iss := range m.all {
+		byID[iss.ID] = iss
+	}
 	for _, iss := range m.all {
 		byID[depKey(iss)] = iss
 	}

@@ -1759,10 +1759,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// stays stable and correct.
 			enriched := msg.issue
 			enriched.BlockedByHuman = m.detailIssue.BlockedByHuman
-			if enriched.Repo == "" {
-				// The dependency caches are keyed by workspace and ID.
-				enriched.Repo = m.detailIssue.Repo
-			}
+			// The dependency caches are keyed by workspace and ID
+			// (depKey), and this issue's entries were filed under the
+			// row that was opened. Keep that row's Repo so the key does
+			// not change under them.
+			enriched.Repo = m.detailIssue.Repo
 			m.detailIssue = enriched
 			// Re-seed the viewport now that notes have arrived.
 			// Preserve scroll offset: a user who'd already paged

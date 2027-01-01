@@ -455,3 +455,22 @@ func TestRefreshDepCachesFromList_FreshensOnFetch(t *testing.T) {
 		t.Errorf("cached dep row not freshened from list: got status=%q title=%q", row.Status, row.Title)
 	}
 }
+
+// List rows carry the workspace name; a cached dependency row may not.
+// The refresh must still reach it.
+func TestRefreshDepCachesFromList_ReachesACachedRowWithNoRepo(t *testing.T) {
+	src := &stubSource{issues: []beads.Issue{
+		{ID: "a-1", Repo: "ws"},
+		{ID: "b-2", Repo: "ws", Title: "new title", Status: "closed"},
+	}}
+	m := applyFetched(New(src), src)
+	m.depCache[depKey(src.issues[0])] = []beads.Issue{{ID: "b-2", Title: "old title", Status: "open"}}
+
+	model, _ := m.Update(fetchedMsg{preset: m.preset, issues: src.issues})
+	m = model.(Model)
+
+	row := m.depCache[depKey(src.issues[0])][0]
+	if row.Status != "closed" || row.Title != "new title" {
+		t.Errorf("cached dep row not freshened: status=%q title=%q", row.Status, row.Title)
+	}
+}
