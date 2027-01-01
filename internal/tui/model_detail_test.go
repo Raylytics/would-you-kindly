@@ -1026,3 +1026,31 @@ func TestResolveDetailDeps_SameIDInTwoWorkspacesKeepsSeparateEntries(t *testing.
 		t.Error("a row that names its workspace must not take the bare-ID refusal")
 	}
 }
+
+// One workspace opened by name: list rows and Detail() carry Repo, but
+// a dependency row may not. Drilling into such a row caches its edges
+// under the row's key; the enriched issue must keep that key, in either
+// arrival order, or the dependency sections vanish.
+func TestDetailMsg_KeepsTheDependencyKeyOfTheOpenedRow(t *testing.T) {
+	for _, depsFirst := range []bool{true, false} {
+		m := New(&stubSource{})
+		m.mode = modeDetail
+		m.detailIssue = beads.Issue{ID: "a-2"} // a dependency row with no Repo
+		deps := depsResolvedMsg{deps: map[string][]beads.Issue{depKey(m.detailIssue): {{ID: "a-3"}}}}
+		detail := detailMsg{id: "a-2", issue: beads.Issue{ID: "a-2", Repo: "ws", Notes: "full"}}
+		msgs := []tea.Msg{deps, detail}
+		if !depsFirst {
+			msgs = []tea.Msg{detail, deps}
+		}
+		for _, msg := range msgs {
+			next, _ := m.Update(msg)
+			m = next.(Model)
+		}
+		if m.detailIssue.Notes != "full" {
+			t.Fatalf("depsFirst=%v: the enriched issue was not adopted", depsFirst)
+		}
+		if links := m.detailLinks(); len(links) != 1 || links[0].ID != "a-3" {
+			t.Errorf("depsFirst=%v: links = %+v, want the cached a-3", depsFirst, links)
+		}
+	}
+}

@@ -606,7 +606,25 @@ func (s *BDSource) Create(ctx context.Context, _ /* repo */, title, assignee str
 // Client.ListDeps — a missing/malformed dep block yields an empty
 // slice rather than an error.
 func (s *BDSource) ListDeps(ctx context.Context, id string) ([]beads.Issue, error) {
-	return s.Client.ListDeps(ctx, id)
+	rows, err := s.Client.ListDeps(ctx, id)
+	return s.stampName(rows), err
+}
+
+// stampName gives dependency rows the Repo that Fetch and Detail give
+// every other row from this workspace. The model keys its dependency
+// caches by Repo and ID, so a row without it would be a different issue
+// to the model than the same issue in the list. A no-op when the source
+// has no Name (a sub of MultiBDSource, which stamps rows itself).
+func (s *BDSource) stampName(rows []beads.Issue) []beads.Issue {
+	if s.Name == "" {
+		return rows
+	}
+	for i := range rows {
+		if rows[i].Repo == "" {
+			rows[i].Repo = s.Name
+		}
+	}
+	return rows
 }
 
 // ListDependents returns the direct dependents of issue id (the
@@ -615,7 +633,8 @@ func (s *BDSource) ListDeps(ctx context.Context, id string) ([]beads.Issue, erro
 // "dependents" section can render. Thin pass-through, same contract
 // as ListDeps — see Client.ListDependents.
 func (s *BDSource) ListDependents(ctx context.Context, id string) ([]beads.Issue, error) {
-	return s.Client.ListDependents(ctx, id)
+	rows, err := s.Client.ListDependents(ctx, id)
+	return s.stampName(rows), err
 }
 
 // Detail runs `bd show <id>` and decorates the resulting issue with
