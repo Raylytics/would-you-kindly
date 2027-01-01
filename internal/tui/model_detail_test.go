@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -538,7 +539,7 @@ func TestResolveDetailDeps_NilWhenAlreadyCached(t *testing.T) {
 	m := New(src)
 	m.depCache["a-1"] = nil
 	m.dependentCache["a-1"] = nil
-	if cmd := m.resolveDetailDeps("a-1"); cmd != nil {
+	if cmd := m.resolveDetailDeps(beads.Issue{ID: "a-1"}); cmd != nil {
 		t.Error("both directions cached → resolveDetailDeps should return nil")
 	}
 }
@@ -551,7 +552,7 @@ func TestResolveDetailDeps_FetchesAndCaches(t *testing.T) {
 		edges:      map[string][]string{"a-1": {"a-2"}},
 	}
 	m := New(src)
-	cmd := m.resolveDetailDeps("a-1")
+	cmd := m.resolveDetailDeps(beads.Issue{ID: "a-1"})
 	if cmd == nil {
 		t.Fatal("uncached issue should produce a resolve Cmd")
 	}
@@ -967,5 +968,61 @@ func TestDetailView_YankIncludesCommentThread(t *testing.T) {
 	_, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
 	if want := "steps\n\nnote\n\nbasicdo, 2026-12-17 18:34 UTC:\ndone"; copied != want {
 		t.Errorf("copied %q, want %q", copied, want)
+	}
+}
+
+// repoDepSource is a DepLister that can also route by workspace, and
+// answers differently per workspace for one shared ID.
+type repoDepSource struct {
+	stubSource
+	byRepo map[string][]beads.Issue
+}
+
+func (s *repoDepSource) ListDeps(context.Context, string) ([]beads.Issue, error) {
+	return nil, errors.New("ambiguous id")
+}
+
+func (s *repoDepSource) ListDependents(context.Context, string) ([]beads.Issue, error) {
+	return nil, errors.New("ambiguous id")
+}
+
+func (s *repoDepSource) ListDepsIn(_ context.Context, repo, _ string) ([]beads.Issue, error) {
+	return s.byRepo[repo], nil
+}
+
+func (s *repoDepSource) ListDependentsIn(context.Context, string, string) ([]beads.Issue, error) {
+	return nil, nil
+}
+
+// Two checkouts of one project share every issue ID. Each row's
+// dependencies must come from its own workspace and stay under its own
+// cache entry; keyed by bare ID, the second answer overwrote the first.
+func TestResolveDetailDeps_SameIDInTwoWorkspacesKeepsSeparateEntries(t *testing.T) {
+	rowA := beads.Issue{ID: "wyk-1", Repo: "checkout-a"}
+	rowB := beads.Issue{ID: "wyk-1", Repo: "checkout-b"}
+	src := &repoDepSource{
+		stubSource: stubSource{issues: []beads.Issue{rowA, rowB}},
+		byRepo: map[string][]beads.Issue{
+			"checkout-a": {{ID: "wyk-2", Repo: "checkout-a"}},
+			"checkout-b": {{ID: "wyk-3", Repo: "checkout-b"}},
+		},
+	}
+	m := New(src)
+	for _, row := range []beads.Issue{rowA, rowB} {
+		cmd := m.resolveDetailDeps(row)
+		if cmd == nil {
+			t.Fatalf("no lookup dispatched for %s in %s", row.ID, row.Repo)
+		}
+		next, _ := m.Update(cmd())
+		m = next.(Model)
+	}
+	if got := m.depCache[depKey(rowA)]; len(got) != 1 || got[0].ID != "wyk-2" {
+		t.Errorf("checkout-a deps = %+v, want wyk-2", got)
+	}
+	if got := m.depCache[depKey(rowB)]; len(got) != 1 || got[0].ID != "wyk-3" {
+		t.Errorf("checkout-b deps = %+v, want wyk-3", got)
+	}
+	if m.depErr[depKey(rowA)] || m.depErr[depKey(rowB)] {
+		t.Error("a row that names its workspace must not take the bare-ID refusal")
 	}
 }

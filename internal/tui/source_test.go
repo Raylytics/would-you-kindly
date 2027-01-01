@@ -1739,3 +1739,37 @@ func TestMultiBDSource_SharedPrefixIsAmbiguousNotFirstMatch(t *testing.T) {
 		t.Fatalf("repo = %q, want the workspace that listed the row", got[0].Repo)
 	}
 }
+
+// The bare ID is ambiguous between two checkouts, but a row that names
+// its workspace is not: its dependencies come from that workspace.
+func TestMultiBDSource_SharedPrefixRoutesByTheRowsWorkspace(t *testing.T) {
+	a := &fakeRepoSource{deps: map[string][]beads.Issue{"wyk-1": {{ID: "wyk-9", Title: "a's dep"}}}}
+	b := &fakeRepoSource{deps: map[string][]beads.Issue{"wyk-1": {{ID: "wyk-2", Title: "b's dep"}}}}
+	type sub = struct {
+		name   string
+		branch string
+		src    *fakeRepoSource
+	}
+	m := newMultiForTest(t, sub{"checkout-a", "main", a}, sub{"checkout-b", "main", b})
+	for i := range m.subs {
+		m.subs[i].prefixFn = func(context.Context) string { return "wyk" }
+	}
+	ctx := context.Background()
+	deps, err := m.ListDepsIn(ctx, "checkout-b", "wyk-1")
+	if err != nil {
+		t.Fatalf("ListDepsIn: %v", err)
+	}
+	if len(deps) != 1 || deps[0].ID != "wyk-2" || deps[0].Repo != "checkout-b" {
+		t.Fatalf("deps = %+v, want checkout-b's wyk-2 stamped checkout-b", deps)
+	}
+	dependents, err := m.ListDependentsIn(ctx, "checkout-a", "wyk-1")
+	if err != nil {
+		t.Fatalf("ListDependentsIn: %v", err)
+	}
+	if len(dependents) != 1 || dependents[0].ID != "wyk-9" || dependents[0].Repo != "checkout-a" {
+		t.Fatalf("dependents = %+v, want checkout-a's wyk-9 stamped checkout-a", dependents)
+	}
+	if _, err := m.ListDepsIn(ctx, "not-registered", "wyk-1"); err == nil {
+		t.Fatal("a workspace that is not registered must be refused, not guessed")
+	}
+}

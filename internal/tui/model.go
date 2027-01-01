@@ -176,13 +176,49 @@ type Detailer interface {
 // BDSource and MultiBDSource implement it; the model type-asserts
 // m.src at runtime, mirroring the Mutator / Detailer pattern.
 //
-// Both methods take a bare ID rather than a full Issue (unlike the
-// write methods): the deps sort keys everything off Issue.ID, and a
-// MultiBDSource routes by ID prefix anyway, so threading the Repo
-// through would add nothing the ID doesn't already encode.
+// Both methods take a bare ID. That is enough for one workspace, and
+// for several whose bd prefixes differ. It is not enough when one
+// project is registered as two checkouts: both share a prefix, so the
+// ID alone cannot say which workspace to ask. A source that can route
+// by workspace also implements repoDepLister, and the model calls that
+// whenever the row names its Repo.
 type DepLister interface {
 	ListDeps(ctx context.Context, id string) ([]beads.Issue, error)
 	ListDependents(ctx context.Context, id string) ([]beads.Issue, error)
+}
+
+// repoDepLister is DepLister with the row's workspace named. repo is
+// Issue.Repo; an empty repo falls back to routing by ID.
+type repoDepLister interface {
+	ListDepsIn(ctx context.Context, repo, id string) ([]beads.Issue, error)
+	ListDependentsIn(ctx context.Context, repo, id string) ([]beads.Issue, error)
+}
+
+// listDepsOf and listDependentsOf ask dl for i's dependencies and
+// dependents, by workspace when both the row and the source can name it.
+func listDepsOf(ctx context.Context, dl DepLister, i beads.Issue) ([]beads.Issue, error) {
+	if rl, ok := dl.(repoDepLister); ok && i.Repo != "" {
+		return rl.ListDepsIn(ctx, i.Repo, i.ID)
+	}
+	return dl.ListDeps(ctx, i.ID)
+}
+
+func listDependentsOf(ctx context.Context, dl DepLister, i beads.Issue) ([]beads.Issue, error) {
+	if rl, ok := dl.(repoDepLister); ok && i.Repo != "" {
+		return rl.ListDependentsIn(ctx, i.Repo, i.ID)
+	}
+	return dl.ListDependents(ctx, i.ID)
+}
+
+// depKey is the key an issue's entries take in depCache, depErr,
+// dependentCache and dependentErr: the bare ID for a row with no Repo
+// (one workspace), else workspace and ID together, so two checkouts of
+// one project, which share every ID, keep separate entries.
+func depKey(i beads.Issue) string {
+	if i.Repo == "" {
+		return i.ID
+	}
+	return i.Repo + "\x00" + i.ID
 }
 
 // Model is the Bubble Tea model.
@@ -476,7 +512,8 @@ type Model struct {
 	// DependencyCount level proxy.
 	depLister DepLister
 
-	// depCache memoises the direct-dependency edge set per issue ID
+	// depCache memoises the direct-dependency edge set per issue (keyed
+	// by depKey)
 	// so the deps-sort doesn't re-shell `bd dep list` on every
 	// re-sort / re-filter. Populated asynchronously: when the deps
 	// sort is active and some visible row's edges aren't cached
@@ -1722,6 +1759,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// stays stable and correct.
 			enriched := msg.issue
 			enriched.BlockedByHuman = m.detailIssue.BlockedByHuman
+			if enriched.Repo == "" {
+				// The dependency caches are keyed by workspace and ID.
+				enriched.Repo = m.detailIssue.Repo
+			}
 			m.detailIssue = enriched
 			// Re-seed the viewport now that notes have arrived.
 			// Preserve scroll offset: a user who'd already paged
@@ -1792,7 +1833,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// fill in (preserving scroll). The deps-sort path also lands
 		// here but won't be in modeDetail, so this is a no-op there.
 		if m.detailShown() && m.detailIssue.ID != "" {
-			id := m.detailIssue.ID
+			id := depKey(m.detailIssue)
 			_, gotDeps := msg.deps[id]
 			_, gotDependents := msg.dependents[id]
 			failedDeps := slices.Contains(msg.failed, id)
@@ -1933,7 +1974,7 @@ func (m Model) openCursorRow() (tea.Model, tea.Cmd) {
 	// DepLister is wired or both directions are already cached
 	// (re-opening the same issue is instant). Runs off the
 	// event loop so the bd shell-outs don't block input.
-	depsCmd := m.resolveDetailDeps(m.detailIssue.ID)
+	depsCmd := m.resolveDetailDeps(m.detailIssue)
 	if d, ok := m.src.(Detailer); ok {
 		target := m.detailIssue
 		return m, tea.Batch(depsCmd, func() tea.Msg {

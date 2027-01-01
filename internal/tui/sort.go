@@ -96,7 +96,7 @@ func sortByDeps(issues []beads.Issue, depCache map[string][]beads.Issue) {
 	// Index the visible set so off-screen deps can be skipped and
 	// each node located by ID. Two issues sharing an ID (cross-repo
 	// collision) is possible in theory; the visible set is keyed by
-	// bare ID here because depCache and DependencyCount are too —
+	// bare ID here (depCache itself is keyed by depKey) —
 	// the deps sort is a best-effort ordering aid, not a routing
 	// decision, so a collision degrades to "treated as one node"
 	// rather than mis-routing a write.
@@ -114,7 +114,7 @@ func sortByDeps(issues []beads.Issue, depCache map[string][]beads.Issue) {
 		if _, ok := inDeg[id]; !ok {
 			inDeg[id] = 0
 		}
-		for _, d := range depCache[id] {
+		for _, d := range depCache[depKey(issues[i])] {
 			if _, onScreen := idx[d.ID]; !onScreen {
 				continue // off-screen dep: already satisfied
 			}
@@ -223,7 +223,7 @@ func depsFullyResolved(issues []beads.Issue, depCache map[string][]beads.Issue) 
 		return false
 	}
 	for i := range issues {
-		if _, ok := depCache[issues[i].ID]; !ok {
+		if _, ok := depCache[depKey(issues[i])]; !ok {
 			return false
 		}
 	}
